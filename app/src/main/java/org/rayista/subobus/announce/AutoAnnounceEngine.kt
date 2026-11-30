@@ -142,6 +142,8 @@ class AutoAnnounceEngine(
             if (distance <= overlapRadius) {
                 overlappingStops.add(point.index)
             }
+            // 起点站不按“抵达”播报，等车辆离开重合区域后由出站逻辑触发“起点播报”
+            if (point.index == 0) continue
             if (point.index !in arrivalTriggered && distance <= point.arrivalRadius) {
                 arrivalTriggered.add(point.index)
                 events.add(AutoAnnounceEvent(point.index, AutoAnnounceType.ARRIVAL, point.name))

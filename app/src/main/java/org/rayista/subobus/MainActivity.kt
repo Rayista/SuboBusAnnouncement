@@ -23,6 +23,7 @@ import org.rayista.subobus.i18n.LocalStrings
 import org.rayista.subobus.i18n.stringsFor
 import org.rayista.subobus.ui.MainScreen
 import org.rayista.subobus.ui.RouteEditorScreen
+import org.rayista.subobus.ui.RulesEditorScreen
 import org.rayista.subobus.ui.SettingsScreen
 import org.rayista.subobus.ui.SuboTheme
 import org.rayista.subobus.vm.BusViewModel
@@ -34,6 +35,8 @@ class MainActivity : ComponentActivity() {
     // 页面状态放在 Activity 上，收到“分享导入”时可以强制回到主界面
     private var showSettings by mutableStateOf(false)
     private var editorOpen by mutableStateOf(false)
+    private var rulesEditorOpen by mutableStateOf(false)
+    private var rulesDraft by mutableStateOf("")
 
     // 报站状态放在 Application 里，界面退出后后台服务仍能继续报站
     private val vm: BusViewModel get() = (application as SuboApp).busVm
@@ -75,13 +78,28 @@ class MainActivity : ComponentActivity() {
 
             SuboTheme(themeId = state.themeId) {
               CompositionLocalProvider(LocalStrings provides stringsFor(state.language)) {
-                BackHandler(enabled = showSettings && !editorOpen) { showSettings = false }
+                BackHandler(enabled = showSettings && !editorOpen && !rulesEditorOpen) {
+                    showSettings = false
+                }
 
-                if (editorOpen) {
+                if (rulesEditorOpen) {
+                    RulesEditorScreen(
+                        initialText = rulesDraft,
+                        onBack = { rulesEditorOpen = false },
+                        onSave = { text ->
+                            vm.saveRulesText(text)
+                            rulesEditorOpen = false
+                        }
+                    )
+                } else if (editorOpen) {
                     RouteEditorScreen(
                         vm = editorVm,
                         onBack = { editorOpen = false },
-                        onSaved = { route -> vm.refreshRoutes(route) }
+                        onSaved = { route -> vm.refreshRoutes(route) },
+                        onDeleted = { route ->
+                            editorOpen = false
+                            vm.refreshAfterDelete(route)
+                        }
                     )
                 } else if (showSettings) {
                     SettingsScreen(
@@ -116,6 +134,10 @@ class MainActivity : ComponentActivity() {
                         onDoubleTapOverwrite = { vm.setDoubleTapOverwrite(it) },
                         onRuleOverride = { vm.setRuleOverride(it) },
                         onRuleFlag = { type, enabled -> vm.setRuleEnabled(type, enabled) },
+                        onEditRules = {
+                            rulesDraft = vm.rulesEditorContent()
+                            rulesEditorOpen = true
+                        },
                         onSeparateChannels = { vm.setSeparateChannels(it) },
                         onThemeId = { vm.setThemeId(it) },
                         onKeepScreenOn = { vm.setKeepScreenOn(it) },

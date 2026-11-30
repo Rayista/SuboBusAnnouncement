@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -81,6 +82,7 @@ private data class SettingsActions(
     val doubleTapOverwrite: (Boolean) -> Unit,
     val ruleOverride: (Boolean) -> Unit,
     val ruleFlag: (String, Boolean) -> Unit,
+    val editRules: () -> Unit,
     val separateChannels: (Boolean) -> Unit,
     val themeId: (String) -> Unit,
     val keepScreenOn: (Boolean) -> Unit,
@@ -114,6 +116,7 @@ fun SettingsScreen(
     onDoubleTapOverwrite: (Boolean) -> Unit,
     onRuleOverride: (Boolean) -> Unit,
     onRuleFlag: (String, Boolean) -> Unit,
+    onEditRules: () -> Unit,
     onSeparateChannels: (Boolean) -> Unit,
     onThemeId: (String) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
@@ -168,6 +171,7 @@ fun SettingsScreen(
         doubleTapOverwrite = onDoubleTapOverwrite,
         ruleOverride = onRuleOverride,
         ruleFlag = onRuleFlag,
+        editRules = onEditRules,
         separateChannels = onSeparateChannels,
         themeId = onThemeId,
         keepScreenOn = onKeepScreenOn,
@@ -299,7 +303,10 @@ private fun ThemeSection(state: UiState, onSelect: (String) -> Unit) {
                         modifier = Modifier
                             .size(46.dp)
                             .clip(CircleShape)
-                            .background(theme.scheme.primary)
+                            // 纯黑主题的 primary 是淡紫色，色板这里直接画成黑色更直观
+                            .background(
+                                if (theme.id == "pure_black") Color.Black else theme.scheme.primary
+                            )
                             .border(
                                 if (theme.id == state.themeId) 3.dp else 1.dp,
                                 if (theme.id == state.themeId) {
@@ -313,7 +320,11 @@ private fun ThemeSection(state: UiState, onSelect: (String) -> Unit) {
                         contentAlignment = Alignment.Center
                     ) {
                         if (theme.id == state.themeId) {
-                            Text("✓", color = theme.scheme.onPrimary, fontSize = 18.sp)
+                            Text(
+                                "✓",
+                                color = if (theme.id == "pure_black") Color.White else theme.scheme.onPrimary,
+                                fontSize = 18.sp
+                            )
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -452,6 +463,13 @@ private fun AnnounceSettings(state: UiState, actions: SettingsActions) {
         onChange = actions.ruleOverride
     )
     if (state.ruleOverride) {
+        // 只有开启覆写（在用文件里的规则）时，直接编辑文件才有意义
+        OutlinedButton(
+            onClick = actions.editRules,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(t.editRules, fontSize = 15.sp)
+        }
         CheckRow(t.ruleStart, state.ruleStart) { actions.ruleFlag("起点播报", it) }
         CheckRow(t.ruleEnd, state.ruleEnd) { actions.ruleFlag("终点播报", it) }
         CheckRow(t.ruleEndForecast, state.ruleEndForecast) { actions.ruleFlag("终点预报", it) }

@@ -187,6 +187,22 @@ class RouteEditorViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** 删除当前线路（上下行一起），成功返回 true。 */
+    fun deleteCurrentRoute(): Boolean {
+        val route = state.route
+        if (route.isBlank()) {
+            toast(t.deleteFailed)
+            return false
+        }
+        if (!data.deleteRoute(route)) {
+            toast(t.deleteFailed)
+            return false
+        }
+        toast(t.routeDeleted(route))
+        state = RouteEditorState()
+        return true
+    }
+
     fun clearToast() {
         state = state.copy(toast = null)
     }

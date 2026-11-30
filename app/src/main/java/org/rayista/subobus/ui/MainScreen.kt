@@ -29,11 +29,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -137,7 +141,13 @@ private fun PortraitLayout(
         modifier = Modifier.fillMaxSize().padding((8 * s).dp),
         verticalArrangement = Arrangement.spacedBy((5 * s).dp)
     ) {
-        TopBar(state.gps, clock, s, Modifier.fillMaxWidth())
+        TopBar(
+            state.gps,
+            clock,
+            coordinateText(state.currentLat, state.currentLon),
+            s,
+            Modifier.fillMaxWidth()
+        )
         RouteBar(state, s, actions.direction, Modifier.fillMaxWidth())
         StationRow(
             state, s, Modifier.fillMaxWidth().weight(1.35f),
@@ -174,13 +184,14 @@ private fun LandscapeLayout(
                 modifier = Modifier.weight(1.15f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy((5 * s).dp)
             ) {
+                // 站点卡片和信息都收一点，把高度让给四个主要按钮
                 StationRow(
-                    state, s, Modifier.fillMaxWidth().weight(1f), compact = true,
+                    state, s, Modifier.fillMaxWidth().weight(0.62f), compact = true,
                     onDoubleTap = if (state.doubleTapOverwrite) onOverwriteLocation else null
                 )
                 ActionArea(
                     s, actions,
-                    Modifier.fillMaxWidth().height((92 * s).dp),
+                    Modifier.fillMaxWidth().weight(0.38f),
                     compact = true
                 )
             }
@@ -202,8 +213,12 @@ private fun HeaderStrip(
 ) {
     val cs = MaterialTheme.colorScheme
     val t = LocalStrings.current
+    val shape = MaterialTheme.shapes.small
     Row(
-        modifier = modifier.background(cs.appTopBar).padding(horizontal = (10 * s).dp, vertical = (6 * s).dp),
+        modifier = modifier
+            .background(cs.appTopBar, shape)
+            .border(1.dp, cs.appPanelBorder, shape)
+            .padding(horizontal = (10 * s).dp, vertical = (6 * s).dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -241,16 +256,37 @@ private fun HeaderStrip(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(text = clock, color = cs.appOnTopBar, fontSize = (13 * s).sp, maxLines = 1)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(text = clock, color = cs.appOnTopBar, fontSize = (13 * s).sp, maxLines = 1)
+            val coordinate = coordinateText(state.currentLat, state.currentLon)
+            if (coordinate.isNotBlank()) {
+                Text(
+                    text = coordinate,
+                    color = cs.appOnTopBar.copy(alpha = 0.75f),
+                    fontSize = (10 * s).sp,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun TopBar(gps: String, clock: String, s: Float, modifier: Modifier = Modifier) {
+private fun TopBar(
+    gps: String,
+    clock: String,
+    coordinate: String,
+    s: Float,
+    modifier: Modifier = Modifier
+) {
     val cs = MaterialTheme.colorScheme
     val t = LocalStrings.current
+    val shape = MaterialTheme.shapes.small
     Row(
-        modifier = modifier.background(cs.appTopBar).padding(horizontal = (10 * s).dp, vertical = (7 * s).dp),
+        modifier = modifier
+            .background(cs.appTopBar, shape)
+            .border(1.dp, cs.appPanelBorder, shape)
+            .padding(horizontal = (10 * s).dp, vertical = (7 * s).dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -260,10 +296,21 @@ private fun TopBar(gps: String, clock: String, s: Float, modifier: Modifier = Mo
             fontWeight = FontWeight.Bold,
             fontSize = (16 * s).sp,
             modifier = Modifier
-                .border(1.dp, cs.appPanelBorder, MaterialTheme.shapes.small)
+                .border(1.dp, cs.appPanelBorder, shape)
                 .padding(horizontal = (10 * s).dp, vertical = (4 * s).dp)
         )
-        Text(text = clock, color = cs.appOnTopBar, fontSize = (12 * s).sp, maxLines = 1)
+        // 右上角：上面时间日期，下面手机当前经纬度
+        Column(horizontalAlignment = Alignment.End) {
+            Text(text = clock, color = cs.appOnTopBar, fontSize = (12 * s).sp, maxLines = 1)
+            if (coordinate.isNotBlank()) {
+                Text(
+                    text = coordinate,
+                    color = cs.appOnTopBar.copy(alpha = 0.75f),
+                    fontSize = (10 * s).sp,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -276,8 +323,12 @@ private fun RouteBar(
 ) {
     val cs = MaterialTheme.colorScheme
     val t = LocalStrings.current
+    val shape = MaterialTheme.shapes.small
     Row(
-        modifier = modifier.background(cs.appPanel).padding((9 * s).dp),
+        modifier = modifier
+            .background(cs.appPanel, shape)
+            .border(1.dp, cs.appPanelBorder, shape)
+            .padding((9 * s).dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Button(
@@ -321,7 +372,7 @@ private fun StationRow(
         StationPanel(
             label = t.currentStop,
             name = state.currentName,
-            coordinate = coordinateText(state.currentLat, state.currentLon),
+            coordinate = coordinateText(state.currentStopLat, state.currentStopLon),
             distance = "",
             big = true,
             s = s,
@@ -353,6 +404,50 @@ private fun distanceText(state: UiState, t: org.rayista.subobus.i18n.AppStrings)
         t.distance(state.distanceToNext)
     } else {
         t.distanceUnknown
+    }
+}
+
+/**
+ * 站名自适应：宽度不够时逐步缩小字号，实在放不下才省略，
+ * 避免长站名被直接截断成「宝塔山公园（公交驾…」。
+ */
+@Composable
+private fun AutoSizeText(
+    text: String,
+    color: Color,
+    maxSp: Float,
+    minSp: Float,
+    maxLines: Int,
+    modifier: Modifier = Modifier
+) {
+    if (text.isBlank()) return
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val widthPx = constraints.maxWidth
+        val size = remember(text, widthPx, maxSp, minSp, maxLines) {
+            var candidate = maxSp
+            while (candidate > minSp && widthPx > 0) {
+                val result = measurer.measure(
+                    text = AnnotatedString(text),
+                    style = TextStyle(fontSize = candidate.sp, fontWeight = FontWeight.Bold),
+                    maxLines = maxLines,
+                    softWrap = true,
+                    constraints = Constraints(maxWidth = widthPx)
+                )
+                if (!result.hasVisualOverflow) break
+                candidate -= 1f
+            }
+            candidate.coerceAtLeast(minSp)
+        }
+        Text(
+            text = text,
+            color = color,
+            fontSize = size.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = (size * 1.12f).sp,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -400,13 +495,13 @@ private fun StationPanel(
             maxLines = 1
         )
         Spacer(Modifier.height((3 * s).dp))
-        Text(
+        AutoSizeText(
             text = name,
             color = cs.appText,
-            fontSize = (nameSize * s).sp,
-            fontWeight = FontWeight.Bold,
+            maxSp = nameSize * s,
+            minSp = (if (compact) 11f else 13f) * s,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            modifier = Modifier.fillMaxWidth()
         )
         if (distance.isNotBlank()) {
             Spacer(Modifier.height((3 * s).dp))
@@ -472,7 +567,7 @@ private fun ActionButton(
         modifier = modifier,
         contentPadding = PaddingValues(0.dp)
     ) {
-        Text(text, fontSize = ((if (compact) 15f else 18f) * s).sp, fontWeight = FontWeight.Bold)
+        Text(text, fontSize = ((if (compact) 17f else 18f) * s).sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -558,8 +653,12 @@ private fun SpeedTextBar(
     val cs = MaterialTheme.colorScheme
     val t = LocalStrings.current
     val size = if (compact) 12f else 14f
+    val shape = MaterialTheme.shapes.small
     Row(
-        modifier = modifier.background(cs.appTopBar).padding(horizontal = (10 * s).dp, vertical = (7 * s).dp),
+        modifier = modifier
+            .background(cs.appTopBar, shape)
+            .border(1.dp, cs.appPanelBorder, shape)
+            .padding(horizontal = (10 * s).dp, vertical = (7 * s).dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">蘇北公車報站</string>
+
+    <string name="share_import_all">一鍵匯入</string>
+    <string name="share_import_routes">匯入路線</string>
+    <string name="share_import_audio">匯入音訊</string>
+    <string name="share_import_rules">匯入 audiolist.csv</string>
+    <string name="share_failed">無法讀取分享的檔案，請換一個檔案管理器重試</string>
+</resources>

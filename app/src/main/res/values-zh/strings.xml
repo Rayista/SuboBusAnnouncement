@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">苏北公交报站</string>
+
+    <string name="share_import_all">一键导入</string>
+    <string name="share_import_routes">导入线路</string>
+    <string name="share_import_audio">导入音频</string>
+    <string name="share_import_rules">导入 audiolist.csv</string>
+    <string name="share_failed">无法读取分享的文件，请换一个文件管理器重试</string>
+</resources>

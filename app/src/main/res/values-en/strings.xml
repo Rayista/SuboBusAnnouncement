@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Subo Bus Announcement</string>
+
+    <string name="share_import_all">Import all</string>
+    <string name="share_import_routes">Import route</string>
+    <string name="share_import_audio">Import audio</string>
+    <string name="share_import_rules">Import audiolist.csv</string>
+    <string name="share_failed">Cannot read the shared file. Try another file manager.</string>
+</resources>

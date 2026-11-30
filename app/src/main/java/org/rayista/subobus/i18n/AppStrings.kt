@@ -90,6 +90,11 @@ data class AppStrings(
     val ruleArrivalExternal: String,
     val ruleDepartureExternal: String,
     val rulesHint: String,
+    val editRules: String,
+    val rulesEditorTitle: String,
+    val rulesEditorHint: String,
+    val rulesSaved: String,
+    val rulesUnsaved: String,
     val experimental: String,
     val separateChannels: String,
     val separateChannelsHint: String,
@@ -157,6 +162,9 @@ data class AppStrings(
     val emptyDown: String,
     val copyUpToDown: String,
     val nameExists: String,
+    val deleteRoute: String,
+    val deleteRouteTitle: String,
+    val deleteFailed: String,
 
     /* 运行提示 */
     val noRouteSelected: String,
@@ -285,7 +293,7 @@ data class AppStrings(
         AppLanguage.EN -> "Routes: $list"
     }
 
-    fun importDone(routes: Int, audio: Int, rules: Int, ignored: Int): String {
+    fun importDone(routes: Int, audio: Int, rules: Int, turn: Int, ignored: Int): String {
         return when (language) {
             AppLanguage.ZH_CN -> buildString {
                 append("导入完成：")
@@ -293,6 +301,7 @@ data class AppStrings(
                 if (routes > 0) parts.add("线路 $routes")
                 if (audio > 0) parts.add("音频 $audio")
                 if (rules > 0) parts.add("规则 $rules")
+                if (turn > 0) parts.add("转弯资料 $turn")
                 append(if (parts.isEmpty()) "没有匹配到可导入的文件" else parts.joinToString("、"))
                 if (ignored > 0) append("，忽略 $ignored 个")
             }
@@ -303,6 +312,7 @@ data class AppStrings(
                 if (routes > 0) parts.add("路線 $routes")
                 if (audio > 0) parts.add("音訊 $audio")
                 if (rules > 0) parts.add("規則 $rules")
+                if (turn > 0) parts.add("轉彎資料 $turn")
                 append(if (parts.isEmpty()) "沒有符合的可匯入檔案" else parts.joinToString("、"))
                 if (ignored > 0) append("，略過 $ignored 個")
             }
@@ -312,6 +322,7 @@ data class AppStrings(
                 if (routes > 0) parts.add("$routes route(s)")
                 if (audio > 0) parts.add("$audio audio")
                 if (rules > 0) parts.add("$rules rule(s)")
+                if (turn > 0) parts.add("$turn turn file(s)")
                 append(if (parts.isEmpty()) "No matching files" else "Imported " + parts.joinToString(", "))
                 if (ignored > 0) append(", $ignored ignored")
             }
@@ -360,6 +371,18 @@ data class AppStrings(
         AppLanguage.EN -> "Replay: $detail"
     }
 
+    fun deleteRouteText(name: String): String = when (language) {
+        AppLanguage.ZH_CN -> "将删除线路「$name」的上下行数据（含目录里的转弯资料），且无法恢复。确定删除吗？"
+        AppLanguage.ZH_TW -> "將刪除路線「$name」的上下行資料（含目錄內的轉彎資料），且無法復原。確定刪除嗎？"
+        AppLanguage.EN -> "This deletes \"$name\" in both directions (including any turn files in its folder) and cannot be undone. Continue?"
+    }
+
+    fun routeDeleted(name: String): String = when (language) {
+        AppLanguage.ZH_CN -> "线路已删除：$name"
+        AppLanguage.ZH_TW -> "路線已刪除：$name"
+        AppLanguage.EN -> "Route deleted: $name"
+    }
+
     fun importFailed(reason: String): String = when (language) {
         AppLanguage.ZH_CN -> "导入失败：$reason"
         AppLanguage.ZH_TW -> "匯入失敗：$reason"
@@ -401,6 +424,9 @@ val ZhCnStrings = AppStrings(
     ruleArrival = "进站播报", ruleDeparture = "出站播报",
     ruleArrivalExternal = "进站外音", ruleDepartureExternal = "出站外音",
     rulesHint = "勾选=播报，不勾选=不播。关闭上面的开关时，完全按 audiolist.csv 的“是否播报”。",
+    editRules = "编辑 audiolist.csv", rulesEditorTitle = "编辑 audiolist.csv",
+    rulesEditorHint = "每行一条规则：播报类型,是否播报(是/否),音源1,音源2…\n音源填 mp3 文件名（不含扩展名），也可以填 CSV 列名（如 站名、线路名称）。",
+    rulesSaved = "audiolist.csv 已保存", rulesUnsaved = "audiolist.csv 有未保存的修改，确定放弃吗？",
     experimental = "实验性功能",
     separateChannels = "是否分离声道",
     separateChannelsHint = "勾选后：进站外音、出站外音仅左声道；起点播报、终点播报、终点预报、进站播报、出站播报仅右声道。",
@@ -409,8 +435,8 @@ val ZhCnStrings = AppStrings(
     routeTitle = "选择线路", routeSearchLabel = "线路（可输入搜索）", routePlaceholder = "输入线路号",
     noRoutes = "暂无线路数据，请先导入或新增", noMatch = "无匹配线路", currentMark = "（当前）",
     newRoute = "新增线路", editRoute = "编辑线路",
-    dataTitle = "数据导入和导出", importAll = "一键导入（整合 ZIP）", importRoutes = "导入线路 ZIP",
-    importAudio = "导入音频 ZIP", importRules = "导入 audiolist.csv", exportAll = "一键导出所有数据（ZIP）",
+    dataTitle = "数据导入和导出", importAll = "一键导入（整合 ZIP）", importRoutes = "导入线路",
+    importAudio = "导入音频", importRules = "导入 audiolist.csv", exportAll = "一键导出所有数据（ZIP）",
     dataHint = "导入：同名覆盖，其他文件保留；CSV 自动转 UTF-8。\n导出：把 bus/、mp3/、system/ 一起打包，保存到你选择的位置。",
     newRouteTitle = "新建线路", routeNameLabel = "线路名称", addStopTitle = "新增站点", editStopTitle = "编辑站点",
     deleteAction = "删除", insertAbove = "在上方插入", untitledStop = "未命名站点", noVoice = "无报站语音",
@@ -429,6 +455,7 @@ val ZhCnStrings = AppStrings(
     needOneStop = "请至少添加一个站点", noUpStops = "上行还没有站点",
     emptyUp = "上行还没有站点，点右上角 + 添加", emptyDown = "下行还没有站点，点右上角 + 添加",
     copyUpToDown = "复制上行站点至下行", nameExists = "名称已存在或重命名失败",
+    deleteRoute = "删除该线路", deleteRouteTitle = "删除线路？", deleteFailed = "删除失败",
     noRouteSelected = "请先选择线路并导入数据", noStops = "暂无站点可切换",
     atStart = "已经是起点站", atEnd = "已经是终点站",
     nothingToRepeat = "暂无可重复的音频", noAudioPlaying = "当前没有正在播报的内容", stopped = "已终止本次播报",
@@ -474,6 +501,9 @@ val ZhTwStrings = AppStrings(
     ruleArrival = "進站播報", ruleDeparture = "出站播報",
     ruleArrivalExternal = "進站外音", ruleDepartureExternal = "出站外音",
     rulesHint = "勾選＝播放，不勾選＝不播。關閉上方開關時，完全依 audiolist.csv 的「是否播報」。",
+    editRules = "編輯 audiolist.csv", rulesEditorTitle = "編輯 audiolist.csv",
+    rulesEditorHint = "每行一條規則：播報類型,是否播報(是/否),音源1,音源2…\n音源填 mp3 檔名（不含副檔名），也可以填 CSV 欄位名（如 站名、路線名稱）。",
+    rulesSaved = "audiolist.csv 已儲存", rulesUnsaved = "audiolist.csv 有未儲存的修改，確定要放棄嗎？",
     experimental = "實驗性功能",
     separateChannels = "是否分離聲道",
     separateChannelsHint = "勾選後：進站外音、出站外音僅左聲道；起點播報、終點播報、終點預報、進站播報、出站播報僅右聲道。",
@@ -482,8 +512,8 @@ val ZhTwStrings = AppStrings(
     routeTitle = "選擇路線", routeSearchLabel = "路線（可輸入搜尋）", routePlaceholder = "輸入路線名稱",
     noRoutes = "尚無路線資料，請先匯入或新增", noMatch = "沒有符合的路線", currentMark = "（目前）",
     newRoute = "新增路線", editRoute = "編輯路線",
-    dataTitle = "資料匯入與匯出", importAll = "一鍵匯入（整合 ZIP）", importRoutes = "匯入路線 ZIP",
-    importAudio = "匯入音訊 ZIP", importRules = "匯入 audiolist.csv", exportAll = "一鍵匯出所有資料（ZIP）",
+    dataTitle = "資料匯入與匯出", importAll = "一鍵匯入（整合 ZIP）", importRoutes = "匯入路線",
+    importAudio = "匯入音訊", importRules = "匯入 audiolist.csv", exportAll = "一鍵匯出所有資料（ZIP）",
     dataHint = "匯入：同名覆蓋，其他檔案保留；CSV 自動轉為 UTF-8。\n匯出：將 bus/、mp3/、system/ 一起打包，儲存到你選擇的位置。",
     newRouteTitle = "新增路線", routeNameLabel = "路線名稱", addStopTitle = "新增站點", editStopTitle = "編輯站點",
     deleteAction = "刪除", insertAbove = "在上方插入", untitledStop = "未命名站點", noVoice = "無報站語音",
@@ -502,6 +532,7 @@ val ZhTwStrings = AppStrings(
     needOneStop = "請至少新增一個站點", noUpStops = "上行尚無站點",
     emptyUp = "上行尚無站點，點右上角 + 新增", emptyDown = "下行尚無站點，點右上角 + 新增",
     copyUpToDown = "複製上行站點至下行", nameExists = "名稱已存在或重新命名失敗",
+    deleteRoute = "刪除該路線", deleteRouteTitle = "刪除路線？", deleteFailed = "刪除失敗",
     noRouteSelected = "請先選擇路線並匯入資料", noStops = "尚無站點可切換",
     atStart = "已經是起點站", atEnd = "已經是終點站",
     nothingToRepeat = "尚無可重複的音訊", noAudioPlaying = "目前沒有正在播放的內容", stopped = "已終止本次播報",
@@ -547,6 +578,9 @@ val EnStrings = AppStrings(
     ruleArrival = "Arrival", ruleDeparture = "Departure",
     ruleArrivalExternal = "Arrival ext.", ruleDepartureExternal = "Departure ext.",
     rulesHint = "Checked = play, unchecked = mute. When disabled, audiolist.csv is used as-is.",
+    editRules = "Edit audiolist.csv", rulesEditorTitle = "Edit audiolist.csv",
+    rulesEditorHint = "One rule per line: type,enabled(yes/no),source1,source2…\nA source is an mp3 name (without extension) or a CSV column name such as stop name.",
+    rulesSaved = "audiolist.csv saved", rulesUnsaved = "Discard unsaved changes to audiolist.csv?",
     experimental = "Experimental",
     separateChannels = "Split channels",
     separateChannelsHint = "External audio plays on the left channel only; main announcements play on the right channel only.",
@@ -555,8 +589,8 @@ val EnStrings = AppStrings(
     routeTitle = "Route", routeSearchLabel = "Search route", routePlaceholder = "Route name",
     noRoutes = "No route data. Import or create one first.", noMatch = "No match", currentMark = " (current)",
     newRoute = "New route", editRoute = "Edit route",
-    dataTitle = "Import & export", importAll = "Import all (ZIP)", importRoutes = "Import routes ZIP",
-    importAudio = "Import audio ZIP", importRules = "Import audiolist.csv", exportAll = "Export all (ZIP)",
+    dataTitle = "Import & export", importAll = "Import all (ZIP)", importRoutes = "Import routes",
+    importAudio = "Import audio", importRules = "Import audiolist.csv", exportAll = "Export all (ZIP)",
     dataHint = "Import: same-name files are replaced. CSV is converted to UTF-8.\nExport: packs bus/, mp3/ and system/ to a location you choose.",
     newRouteTitle = "New route", routeNameLabel = "Route name", addStopTitle = "Add stop", editStopTitle = "Edit stop",
     deleteAction = "Delete", insertAbove = "Insert above", untitledStop = "Untitled", noVoice = "No voice",
@@ -575,6 +609,7 @@ val EnStrings = AppStrings(
     needOneStop = "Add at least one stop", noUpStops = "Up direction has no stops",
     emptyUp = "No stops in the up direction. Tap + to add.", emptyDown = "No stops in the down direction. Tap + to add.",
     copyUpToDown = "Copy up to down", nameExists = "Name exists or rename failed",
+    deleteRoute = "Delete this route", deleteRouteTitle = "Delete route?", deleteFailed = "Delete failed",
     noRouteSelected = "Select a route and import data first", noStops = "No stops to switch",
     atStart = "Already at the first stop", atEnd = "Already at the last stop",
     nothingToRepeat = "Nothing to repeat", noAudioPlaying = "Nothing is playing", stopped = "Playback stopped",

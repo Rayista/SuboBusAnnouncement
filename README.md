@@ -21,7 +21,7 @@ The app also ships with a built-in route editor, an audiolist rule override pane
 Its data package is **100% compatible** with the in-vehicle announcers made by Basitong (巴视通), Nanda Soft (南大苏富特) and Jiangning Bus Information Technology (江宁公交信息科技) — see [Compatibility with in-vehicle announcer data formats](#compatibility-with-in-vehicle-announcer-data-formats).
 
 - **Package**: `org.rayista.subobus`
-- **Version**: 3.11 (versionCode 32)
+- **Version**: 3.16 (versionCode 37)
 - **Minimum Android**: 8.0 (API 26), target API 34
 - **Tech stack**: Kotlin, Jetpack Compose, Material 3
 
@@ -31,9 +31,9 @@ Its data package is **100% compatible** with the in-vehicle announcers made by B
 
 ### 1. Main screen
 
-- **GPS status and clock** in the top bar.
+- **GPS status** on the left of the top bar; on the right, the date/time with the **live GPS coordinate** underneath, in the same panel.
 - **Route bar** with the current route, origin → destination, and a one-tap up/down direction switch.
-- **Current stop / next stop cards** showing the stop name, the live GPS coordinate (decimal degrees) and the remaining distance to the next stop.
+- **Current stop / next stop cards**: the current card shows that stop's own coordinate, the next card shows the next stop's coordinate and the remaining distance. Long stop names **shrink to fit** instead of being truncated.
 - **Action buttons**: Announce, Stop, Repeat, Settings.
 - **Numeric keypad 1–9, 0** with ▲ / ▼ on the sides of `0` to move between stops without announcing.
 - **Speed bar** at the bottom: current speed and the active speed limit.
@@ -55,6 +55,7 @@ Its data package is **100% compatible** with the in-vehicle announcers made by B
 
 - Announcement steps are generated from `system/audiolist.csv`; missing MP3 files are skipped silently.
 - Arrival is a combined step: **arrival announcement first, then the arrival external audio**.
+- Departure is combined as well: **departure external audio first, then the departure announcement** (for the stop before the terminus: external audio, then the terminus forecast).
 - Start / end stops use the dedicated start / end announcement rules; the stop before the terminus uses the "terminus pre-announcement" rule.
 - Service tones (`服务音0.mp3` … `服务音9.mp3`) are played by the numeric keypad when present.
 
@@ -79,6 +80,7 @@ Settings are grouped as follows and persist across restarts.
 - **Overspeed repeat count / interval**: when overspeed is detected the voice is played the configured number of times **back to back** (default 2); if the vehicle stays over the limit, another burst starts after the configured interval (default 5 s). Count 1–20, interval 1–999 s; both fields are hidden while overspeed alerts are off.
 - **Arrival/departure sensitivity override**: when on, arrival, overlap and departure radii can be set manually in metres (1–999); when off, the arrival radius comes from the CSV `站前里程` and overlap/departure use 5 m / 50 m.
 - **audiolist.csv override**: when on, seven checkboxes control whether each announcement type plays — start, end, terminus pre-announcement, arrival, departure, arrival external audio, departure external audio.
+- **Edit audiolist.csv**: once the switch is on, an **Edit audiolist.csv** button appears below it and opens a plain-text editor for the built-in `audiolist.csv` (one rule per line: type,enabled,source1,source2…). Saving rebuilds the announcement steps immediately.
 
 **Experimental**
 - **Separate channels**: route audio by its audiolist category — **external audio (arrival/departure external) only on the left channel**, **main announcements only on the right channel**. Routing works even for mono files: audio is decoded to PCM, duplicated to stereo, and the unwanted side is zeroed.
@@ -88,8 +90,10 @@ Settings are grouped as follows and persist across restarts.
 - A searchable selector: type part of the route name to filter, or pick from the inline list.
 
 **Data import and export**
-- Import an all-in-one ZIP, a routes ZIP, an audio ZIP, or a single `audiolist.csv`.
-- **Share-to import**: on head units whose file manager does not support the system file picker (some BYD units, for example), long-press the file → **Share** → pick **Import all / Import route ZIP / Import audio ZIP / Import audiolist.csv**. Each entry maps to the matching import above. Shared files are copied into the app cache first, so expiring URI grants are not a problem.
+- Import an all-in-one ZIP, **routes** (ZIP or a single CSV), **audio** (ZIP or a single mp3), or a single `audiolist.csv`.
+- **Turn files are handled separately**: CSVs whose name contains `turn` (e.g. `1turnS.csv`, `11turnX.csv`) belong to turn announcements and **never become routes**; a copy is kept inside the matching route folder (`bus/1/1turnS.csv`) for future use.
+- **Automatic classification**: a ZIP does not need the `bus/`, `mp3/`, `system/` layout. Files dumped in the root, in the wrong folder, or nested one level deeper are still sorted by extension and file name: `xxxS.csv` → up route, `xxxX.csv` → down route, `audiolist.csv` → announcement rules, `*.mp3` → audio. Anything that does not look like a route CSV is ignored.
+- **Share-to import**: on head units whose file manager does not support the system file picker (some BYD units, for example), long-press the file → **Share** → pick **Import all / Import route / Import audio / Import audiolist.csv**. Each entry maps to the matching import above. Shared files are copied into the app cache first, so expiring URI grants are not a problem.
 - **Export all data**: packages `bus/`, `mp3/` and `system/` into one ZIP and lets you choose the destination and file name. The exported ZIP can be re-imported with the all-in-one import.
 
 ### 5. Route data editor
@@ -98,7 +102,7 @@ Open it from **Settings → Route selection → New route / Edit route**.
 
 - **New route** asks for a route name first; **Edit route** opens the selected route on the up direction.
 - **Top bar**: Back, Save, `＋` (add a blank stop at the bottom), the current direction (`上行` / `下行`), and a `⋮` menu.
-- **`⋮` menu**: Route name (rename), Switch direction, Copy up-direction stops to down direction.
+- **`⋮` menu**: Route name (rename), Switch direction, Copy up-direction stops to down direction, **Delete this route** (asks for confirmation, then removes both directions and any turn files in the folder — this cannot be undone).
 - **Stop list**: one stop per row, mail-list style, with a rounded order badge, the stop name, a subtitle (`voice · stop type · limit`), a divider and a drag handle.
 - **Swipe left** to delete a stop (red background, no confirmation); **swipe right** to insert a new stop above (highlighted background).
 - **Long-press a row or hold the drag handle** to reorder; the row lifts with a shadow, other rows animate aside, and the list auto-scrolls near the top/bottom edge. The first and last items have drag resistance so they never fly away.

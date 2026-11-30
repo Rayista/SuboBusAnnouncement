@@ -91,8 +91,14 @@ class AnnouncementPlanner(private val data: DataStore) {
             val previous = i - 1
             // 起点播报后直接进第二站的进站播报，不再插入出站播报/出站外音
             if (i > 1) {
-                add(if (i == stops.size - 1) "终点预报" else "出站播报", previous)
-                if (stops[previous].external == "是") add("出站外音", previous)
+                // 出站和进站一样是强绑定的一步：先播外音，再播出站播报，不需要手动推进
+                val mainType = if (i == stops.size - 1) "终点预报" else "出站播报"
+                val cues = mutableListOf<AudioCue>()
+                if (stops[previous].external == "是") {
+                    cues.addAll(cuesOf("出站外音", previous))
+                }
+                cues.addAll(cuesOf(mainType, previous))
+                finish(mainType, cues, previous)
             }
             // 终点站不播进站外音和进站播报，直接交给终点播报
             if (i == stops.size - 1) continue

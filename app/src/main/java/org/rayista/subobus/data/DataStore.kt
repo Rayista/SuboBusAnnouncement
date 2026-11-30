@@ -188,6 +188,41 @@ class DataStore(private val context: Context) {
             .ifEmpty { defaultRules() }
     }
 
+    /** 读取内置 audiolist.csv 的文本；文件还不存在时给出默认规则的模板。 */
+    fun rulesText(): String {
+        val file = File(systemDir, "audiolist.csv")
+        if (file.exists() && file.length() > 0) {
+            return decodeCsv(file.readBytes())
+        }
+        return defaultRulesCsv()
+    }
+
+    /** 保存用户直接编辑后的 audiolist.csv（UTF-8）。 */
+    fun writeRulesText(text: String) {
+        val file = File(systemDir, "audiolist.csv")
+        file.parentFile?.mkdirs()
+        file.writeText(text, Charsets.UTF_8)
+    }
+
+    /** 用内置默认规则拼一份 CSV 模板，列数和解析逻辑保持一致。 */
+    private fun defaultRulesCsv(): String {
+        val header = buildList {
+            add("播报类型")
+            add("是否播报")
+            repeat(15) { add("音源${it + 1}") }
+        }
+        val rows = defaultRules().map { rule ->
+            buildList {
+                add(rule.type)
+                add(if (rule.enabled) "是" else "否")
+                addAll(rule.slots)
+            }
+        }
+        return (listOf(header) + rows).joinToString("\n") { row ->
+            row.joinToString(",") { escapeCsv(it) }
+        } + "\n"
+    }
+
     /** 找不到 mp3 就返回 null，调用方直接跳过，不报错。 */
     fun audioFile(name: String): File? {
         val safe = name.trim()
@@ -232,9 +267,21 @@ class DataStore(private val context: Context) {
         file.writeText(text, Charsets.UTF_8)
     }
 
-    fun deleteRouteDirection(route: String, up: Boolean) {
-        routeFile(route, up)?.delete()
+    /** 删除整条线路：上下行 CSV 以及目录里的转弯资料一起删掉。 */
+    fun deleteRoute(route: String): Boolean {
+        val dir = File(busDir, route)
+        if (dir.isDirectory) {
+            return dir.deleteRecursively()
+        }
+        // 兜底：没有目录时按文件删
+        val up = deleteRouteDirection(route, true)
+        val down = deleteRouteDirection(route, false)
+        return up || down
     }
+
+    /** 删除一个方向，返回是否真的删掉了文件。 */
+    fun deleteRouteDirection(route: String, up: Boolean): Boolean =
+        routeFile(route, up)?.delete() == true
 
     /** 重命名线路：文件夹 + 里面的 S/X 文件一起改名。目标已存在时返回 false。 */
     fun renameRoute(oldName: String, newName: String): Boolean {

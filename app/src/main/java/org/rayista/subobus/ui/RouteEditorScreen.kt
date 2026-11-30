@@ -87,7 +87,8 @@ private val StationRowHeight = 64.dp
 fun RouteEditorScreen(
     vm: RouteEditorViewModel,
     onBack: () -> Unit,
-    onSaved: (String) -> Unit
+    onSaved: (String) -> Unit,
+    onDeleted: (String) -> Unit
 ) {
     val state = vm.state
     val t = LocalStrings.current
@@ -103,6 +104,7 @@ fun RouteEditorScreen(
     var nameInput by remember { mutableStateOf("") }
     var showBackConfirm by remember { mutableStateOf(false) }
     var showCopyConfirm by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
 
     var draggingUid by remember { mutableStateOf<Long?>(null) }
@@ -227,6 +229,10 @@ fun RouteEditorScreen(
                 menuOpen = false
                 if (state.downStops.isNotEmpty()) showCopyConfirm = true
                 else vm.copyUpToDown()
+            },
+            onDeleteRoute = {
+                menuOpen = false
+                showDeleteConfirm = true
             }
         )
 
@@ -331,6 +337,27 @@ fun RouteEditorScreen(
         )
     }
 
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text(t.deleteRouteTitle) },
+            text = { Text(t.deleteRouteText(state.route)) },
+            // 删除不可恢复：取消做成实心主按钮，删除是弱化的红字
+            confirmButton = {
+                Button(onClick = { showDeleteConfirm = false }) { Text(t.cancel) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    val route = state.route
+                    if (vm.deleteCurrentRoute()) onDeleted(route)
+                }) {
+                    Text(t.delete, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
+
     if (showCopyConfirm) {
         AlertDialog(
             onDismissRequest = { showCopyConfirm = false },
@@ -360,7 +387,8 @@ private fun EditorTopBar(
     onDismissMenu: () -> Unit,
     onRename: () -> Unit,
     onSwitchDirection: () -> Unit,
-    onCopyUpToDown: () -> Unit
+    onCopyUpToDown: () -> Unit,
+    onDeleteRoute: () -> Unit
 ) {
     val t = LocalStrings.current
     Row(
@@ -399,6 +427,10 @@ private fun EditorTopBar(
                     onClick = onSwitchDirection
                 )
                 DropdownMenuItem(text = { Text(t.copyUpToDown) }, onClick = onCopyUpToDown)
+                DropdownMenuItem(
+                    text = { Text(t.deleteRoute, color = MaterialTheme.colorScheme.error) },
+                    onClick = onDeleteRoute
+                )
             }
         }
     }

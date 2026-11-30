@@ -5,8 +5,8 @@
 
     <!-- 分享面板里的入口标题（不要再重复应用名，系统已经会显示） -->
     <string name="share_import_all">Import all</string>
-    <string name="share_import_routes">Import route ZIP</string>
-    <string name="share_import_audio">Import audio ZIP</string>
+    <string name="share_import_routes">Import route</string>
+    <string name="share_import_audio">Import audio</string>
     <string name="share_import_rules">Import audiolist.csv</string>
     <string name="share_failed">Cannot read the shared file. Try another file manager.</string>
 </resources>

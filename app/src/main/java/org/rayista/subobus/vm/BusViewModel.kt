@@ -76,6 +76,9 @@ data class UiState(
     val currentLon: Double = 0.0,
     val nextLat: Double = 0.0,
     val nextLon: Double = 0.0,
+    /** 当前站自身的经纬度（CSV 里的坐标，转成十进制度） */
+    val currentStopLat: Double = 0.0,
+    val currentStopLon: Double = 0.0,
     val distanceToNext: Int = 0,
     val feedback: String = "设备就绪",
     val key: String = "—",
@@ -198,10 +201,13 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         val nextStop = stops.getOrNull(index + 1)
         val point = nextStop?.let { csvToDecimal(it.lat) to csvToDecimal(it.lon) }
         nextPoint = point
+        val stopPoint = stop?.let { csvToDecimal(it.lat) to csvToDecimal(it.lon) }
         val hasLocation = uiState.currentLat != 0.0 || uiState.currentLon != 0.0
         uiState = uiState.copy(
             currentName = stop?.name ?: "",
             nextName = nextStop?.name ?: "—",
+            currentStopLat = stopPoint?.first ?: 0.0,
+            currentStopLon = stopPoint?.second ?: 0.0,
             limit = if (uiState.limitOverride) uiState.manualLimit else (stop?.limit ?: 0),
             nextLat = point?.first ?: 0.0,
             nextLon = point?.second ?: 0.0,
@@ -287,6 +293,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 limit = 0,
                 nextLat = 0.0,
                 nextLon = 0.0,
+                currentStopLat = 0.0,
+                currentStopLon = 0.0,
                 distanceToNext = 0
             )
             return
@@ -342,6 +350,18 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             reloadRoute(preferred, true)
             feedback(strings.routeSaved(routeDisplay(preferred)))
         }
+    }
+
+    /** 线路被编辑器删除后刷新列表；如果删的是当前线路，自动切到剩下的第一条。 */
+    fun refreshAfterDelete(deletedRoute: String) {
+        stopPlayback()
+        val routes = data.listRoutes()
+        uiState = uiState.copy(routes = routes)
+        if (uiState.route == deletedRoute || !routes.contains(uiState.route)) {
+            val next = routes.firstOrNull()
+            if (next != null) reloadRoute(next, true) else reloadRoute("", true)
+        }
+        feedback(strings.routeDeleted(deletedRoute))
     }
 
     fun toggleDirection() {
@@ -701,11 +721,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             feedback(strings.importingRules)
             val message = try {
-                if (importer.isZip(uri)) {
-                    importer.importZip(uri, ZipScope.RULES)
-                } else {
-                    importer.importCsv(uri)
-                }
+                importer.import(uri, ZipScope.RULES)
             } catch (_: SecurityException) {
                 strings.readDenied
             } catch (e: Exception) {
@@ -742,23 +758,26 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         takeReadPermission(uri)
         viewModelScope.launch {
             feedback(tip)
-            val isZip = try {
-                importer.isZip(uri)
-            } catch (_: SecurityException) {
-                feedback(strings.readDenied)
-                return@launch
-            }
-            if (!isZip) {
-                feedback(strings.notZip)
-                return@launch
-            }
+            // ZIP 和单个文件都交给 Importer 判断，扩展名/文件名自动分类
             val message = try {
-                importer.importZip(uri, scope)
+                importer.import(uri, scope)
+            } catch (_: SecurityException) {
+                strings.readDenied
             } catch (e: Exception) {
                 strings.importFailed(e.message ?: strings.unknownError)
             }
             refreshAfterImport(message)
         }
+    }
+
+    /** 打开 audiolist.csv 文字编辑器时的初始内容。 */
+    fun rulesEditorContent(): String = data.rulesText()
+
+    /** 保存用户编辑后的 audiolist.csv，并立刻重算播报步骤。 */
+    fun saveRulesText(text: String) {
+        data.writeRulesText(text)
+        rebuildSteps()
+        feedback(strings.rulesSaved)
     }
 
     private fun refreshAfterImport(message: String) {
@@ -816,6 +835,10 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 else -> -1
             }
         }
+        // 起点站不播“进站播报”，改成离开起点后播“起点播报”
+        if (index < 0 && event.type == AutoAnnounceType.DEPARTURE && event.stopIndex == 0) {
+            index = steps.indexOfFirst { it.stopIndex == 0 && it.type == "起点播报" }
+        }
         // 终点前一站的“出站播报”在 planner 里叫“终点预报”
         if (index < 0 && event.type == AutoAnnounceType.DEPARTURE &&
             event.stopIndex == stops.lastIndex - 1
@@ -840,10 +863,17 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 lastPlayedCursor = item.stepIndex
                 lastStep = item.step
                 applyStation(item.event.stopIndex)
-                uiState = uiState.copy(feedback = "自动${item.event.type.label}：${item.step.detail}")
+                uiState = uiState.copy(feedback = "${strings.stepType(item.step.type)}：${item.step.detail}")
                 player.play(item.step.cues)
             }
+            val reachedTerminus = items.any { it.step.type == "终点播报" }
             uiState = uiState.copy(playing = false)
+            // 自动报完终点站后，直接切到另一方向，方便继续跑回程
+            if (reachedTerminus && uiState.canSwitch) {
+                val route = uiState.route
+                reloadRoute(route, !uiState.up)
+                feedback(strings.endOfRouteSwitch(uiState.routeMode))
+            }
         }
     }
 
