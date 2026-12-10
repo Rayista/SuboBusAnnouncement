@@ -26,6 +26,7 @@ import org.rayista.subobus.announce.AnnouncementPlanner
 import org.rayista.subobus.announce.AnnouncementStep
 import org.rayista.subobus.announce.AudioCue
 import org.rayista.subobus.AnnouncerService
+import org.rayista.subobus.OverlayAnnouncementService
 import org.rayista.subobus.announce.AudioPlayer
 import org.rayista.subobus.announce.AutoAnnounceEngine
 import org.rayista.subobus.announce.AutoAnnounceEvent
@@ -100,7 +101,10 @@ data class UiState(
     val ruleArrivalExternal: Boolean = true,
     val ruleDepartureExternal: Boolean = true,
     val separateChannels: Boolean = false,
-    val themeId: String = "dark_blue",
+    /** 主题模式：system / light / dark */
+    val themeMode: String = "system",
+    /** 选中的配色（亮/暗共用） */
+    val themePaletteId: String = "blue",
     val overspeedEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
     val hapticEnabled: Boolean = true,
@@ -111,7 +115,9 @@ data class UiState(
     /** 超速提醒间隔（秒） */
     val overspeedInterval: Int = 5,
     /** 开启后台运行（常驻通知 + 后台定位报站） */
-    val backgroundRun: Boolean = true
+    val backgroundRun: Boolean = true,
+    /** 后台显示悬浮窗 */
+    val overlayEnabled: Boolean = false
 )
 
 class BusViewModel(app: Application) : AndroidViewModel(app) {
@@ -139,7 +145,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             ruleArrivalExternal = settings.ruleArrivalExternal,
             ruleDepartureExternal = settings.ruleDepartureExternal,
             separateChannels = settings.separateChannels,
-            themeId = settings.themeId,
+            themeMode = settings.themeMode,
+            themePaletteId = settings.themePalette,
             overspeedEnabled = settings.overspeedEnabled,
             keepScreenOn = settings.keepScreenOn,
             hapticEnabled = settings.hapticEnabled,
@@ -147,7 +154,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             language = settings.language,
             overspeedRepeat = settings.overspeedRepeat,
             overspeedInterval = settings.overspeedInterval,
-            backgroundRun = settings.backgroundRun
+            backgroundRun = settings.backgroundRun,
+            overlayEnabled = settings.overlayEnabled
         )
     )
         private set
@@ -475,9 +483,27 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         rebuildSteps()
     }
 
-    fun setThemeId(themeId: String) {
-        updateSettings(settings.copy(themeId = themeId))
-        uiState = uiState.copy(themeId = themeId)
+    /** 主题模式：system 跟随系统 / light 亮色 / dark 暗色 */
+    fun setThemeMode(mode: String) {
+        updateSettings(settings.copy(themeMode = mode))
+        uiState = uiState.copy(themeMode = mode)
+    }
+
+    fun setThemePalette(paletteId: String) {
+        updateSettings(settings.copy(themePalette = paletteId))
+        uiState = uiState.copy(themePaletteId = paletteId)
+    }
+
+    /** 悬浮窗开关：只在切到后台时由 MainActivity 负责显示 / 隐藏。 */
+    fun setOverlayEnabled(enabled: Boolean) {
+        updateSettings(settings.copy(overlayEnabled = enabled))
+        uiState = uiState.copy(overlayEnabled = enabled)
+        // 打开时趁 App 还在前台把服务拉起来，之后退到后台才能直接显示
+        if (enabled) {
+            OverlayAnnouncementService.ensureStarted(appContext)
+        } else {
+            OverlayAnnouncementService.stop(appContext)
+        }
     }
 
     fun setOverspeedRepeat(count: Int) {

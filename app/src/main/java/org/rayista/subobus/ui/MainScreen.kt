@@ -681,7 +681,7 @@ private fun SpeedTextBar(
 
 @Composable
 private fun gpsColor(level: String): Color {
-    val dark = LocalAppTheme.current.isDark
+    val dark = LocalAppTheme.current.dark
     return when (level) {
         "强" -> if (dark) Color(0xFF8FF0B1) else Color(0xFF1B6E31)
         "中" -> if (dark) Color(0xFFD5EF8A) else Color(0xFF4F6B00)

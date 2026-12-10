@@ -11,8 +11,8 @@ android {
         applicationId = "org.rayista.subobus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 37
-        versionName = "3.16"
+        versionCode = 40
+        versionName = "3.19"
     }
 
     buildTypes {

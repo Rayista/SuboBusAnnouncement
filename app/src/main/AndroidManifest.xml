@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- 跨应用悬浮窗 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
     <uses-feature
         android:name="android.hardware.location.gps"
         android:required="false" />
@@ -94,6 +98,15 @@
             android:name=".AnnouncerService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <service
+            android:name=".OverlayAnnouncementService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="floating announcement overlay" />
+        </service>
     </application>
 
 </manifest>

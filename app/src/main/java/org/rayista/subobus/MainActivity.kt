@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,6 +27,7 @@ import org.rayista.subobus.ui.RouteEditorScreen
 import org.rayista.subobus.ui.RulesEditorScreen
 import org.rayista.subobus.ui.SettingsScreen
 import org.rayista.subobus.ui.SuboTheme
+import org.rayista.subobus.ui.isDarkTheme
 import org.rayista.subobus.vm.BusViewModel
 import org.rayista.subobus.vm.RouteEditorViewModel
 import java.io.File
@@ -76,7 +78,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            SuboTheme(themeId = state.themeId) {
+            // 同一套配色同时提供亮色/暗色版本，暗色背景为纯黑
+            val dark = isDarkTheme(state.themeMode, isSystemInDarkTheme())
+            SuboTheme(paletteId = state.themePaletteId, dark = dark) {
               CompositionLocalProvider(LocalStrings provides stringsFor(state.language)) {
                 BackHandler(enabled = showSettings && !editorOpen && !rulesEditorOpen) {
                     showSettings = false
@@ -139,7 +143,9 @@ class MainActivity : ComponentActivity() {
                             rulesEditorOpen = true
                         },
                         onSeparateChannels = { vm.setSeparateChannels(it) },
-                        onThemeId = { vm.setThemeId(it) },
+                        onThemeMode = { vm.setThemeMode(it) },
+                        onThemePalette = { vm.setThemePalette(it) },
+                        onOverlayEnabled = { vm.setOverlayEnabled(it) },
                         onKeepScreenOn = { vm.setKeepScreenOn(it) },
                         onHapticEnabled = { vm.setHapticEnabled(it) },
                         onLoudnessNormalization = { vm.setLoudnessNormalization(it) },
@@ -206,6 +212,23 @@ class MainActivity : ComponentActivity() {
             ShareImportActivity.SCOPE_AUDIO -> vm.importAudioZip(uri)
             ShareImportActivity.SCOPE_RULES -> vm.importRules(uri)
             else -> vm.importAllZip(uri)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // 回到前台就收起悬浮窗；开关打开时顺便把服务在前台拉起
+        if (vm.uiState.overlayEnabled) {
+            OverlayAnnouncementService.ensureStarted(this)
+            OverlayAnnouncementService.hideWindow(this)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 退到后台且开了「后台显示悬浮窗」时才显示
+        if (!isChangingConfigurations && vm.uiState.overlayEnabled) {
+            OverlayAnnouncementService.showWindow(this)
         }
     }
 

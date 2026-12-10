@@ -34,8 +34,12 @@ data class AppSettings(
     val ruleDepartureExternal: Boolean = true,
     /** 实验性：外音走左声道、主播报走右声道 */
     val separateChannels: Boolean = false,
-    /** 主题配色 id */
-    val themeId: String = "dark_blue",
+    /** 主题模式：system 跟随系统 / light 亮色 / dark 暗色 */
+    val themeMode: String = "system",
+    /** 选中的配色 id（亮色/暗色共用同一套 8 种配色） */
+    val themePalette: String = "blue",
+    /** 是否在 App 切到后台时显示悬浮窗 */
+    val overlayEnabled: Boolean = false,
     /** 是否播报超速提醒 */
     val overspeedEnabled: Boolean = true,
     /** 超速提醒播报次数（默认 2 次） */
@@ -82,6 +86,23 @@ class SettingsStore(private val context: Context) {
         return if (script == "Hant" || country in setOf("TW", "HK", "MO")) "zh_tw" else "zh_cn"
     }
 
+    /** 旧版本的配色 id 映射到新的 8 套配色。 */
+    private fun legacyPalette(): String {
+        val old = prefs.getString("theme_palette", null)
+            ?: prefs.getString("theme_light", null)
+            ?: prefs.getString("theme_id", null)
+            ?: "blue"
+        return when (old) {
+            "light_blue", "dark_blue" -> "blue"
+            "light_teal" -> "teal"
+            "dark_forest" -> "green"
+            "light_amber", "dark_coffee" -> "amber"
+            "light_violet" -> "violet"
+            "pure_black" -> "slate"
+            else -> old
+        }
+    }
+
     fun load(): AppSettings = AppSettings(
         limitOverride = prefs.getBoolean("limit_override", false),
         manualLimit = prefs.getInt("manual_limit", 60).coerceIn(1, 999),
@@ -99,11 +120,13 @@ class SettingsStore(private val context: Context) {
         ruleArrivalExternal = prefs.getBoolean("rule_arrival_external", true),
         ruleDepartureExternal = prefs.getBoolean("rule_departure_external", true),
         separateChannels = prefs.getBoolean("separate_channels", false),
-        themeId = prefs.getString("theme_id", "dark_blue") ?: "dark_blue",
+        themeMode = prefs.getString("theme_mode", "system") ?: "system",
+        themePalette = prefs.getString("theme_palette", null) ?: legacyPalette(),
         overspeedEnabled = prefs.getBoolean("overspeed_enabled", true),
         overspeedRepeat = prefs.getInt("overspeed_repeat", 2).coerceIn(1, 20),
         overspeedInterval = prefs.getInt("overspeed_interval", 5).coerceIn(1, 999),
         backgroundRun = prefs.getBoolean("background_run", true),
+        overlayEnabled = prefs.getBoolean("overlay_enabled", false),
         keepScreenOn = prefs.getBoolean("keep_screen_on", true),
         hapticEnabled = prefs.getBoolean("haptic_enabled", true),
         loudnessNormalization = prefs.getBoolean("loudness_normalization", false),
@@ -128,11 +151,13 @@ class SettingsStore(private val context: Context) {
             .putBoolean("rule_arrival_external", settings.ruleArrivalExternal)
             .putBoolean("rule_departure_external", settings.ruleDepartureExternal)
             .putBoolean("separate_channels", settings.separateChannels)
-            .putString("theme_id", settings.themeId)
+            .putString("theme_mode", settings.themeMode)
+            .putString("theme_palette", settings.themePalette)
             .putBoolean("overspeed_enabled", settings.overspeedEnabled)
             .putInt("overspeed_repeat", settings.overspeedRepeat)
             .putInt("overspeed_interval", settings.overspeedInterval)
             .putBoolean("background_run", settings.backgroundRun)
+            .putBoolean("overlay_enabled", settings.overlayEnabled)
             .putBoolean("keep_screen_on", settings.keepScreenOn)
             .putBoolean("haptic_enabled", settings.hapticEnabled)
             .putBoolean("loudness_normalization", settings.loudnessNormalization)

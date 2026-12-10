@@ -8,255 +8,144 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 /**
- * 一套可选主题。scheme 遵循 Material 3 颜色角色，App 内部只通过这些角色取色，
- * 不在界面里写死颜色。
+ * 8 套配色：每套只定义一个主色（seed），亮色版和暗色版都由它推导出来，
+ * 所以同一套配色在亮色、暗色下都能用。
+ * 暗色版背景固定为纯黑（OLED），符合「月亮 = 纯黑」的要求。
  */
-data class AppThemeOption(
+data class AppPalette(
     val id: String,
-    val label: String,
-    val scheme: ColorScheme,
-    val isDark: Boolean
+    val seed: Color
+) {
+    val lightScheme: ColorScheme by lazy { buildLightScheme(seed) }
+    val darkScheme: ColorScheme by lazy { buildDarkScheme(seed) }
+}
+
+data class AppTheme(
+    val palette: AppPalette,
+    val dark: Boolean
+) {
+    val scheme: ColorScheme get() = if (dark) palette.darkScheme else palette.lightScheme
+}
+
+val appPalettes: List<AppPalette> = listOf(
+    AppPalette("blue", Color(0xFF0061A4)),      // 天空蓝
+    AppPalette("teal", Color(0xFF00696E)),      // 青碧
+    AppPalette("green", Color(0xFF2E6B32)),     // 森林绿
+    AppPalette("amber", Color(0xFF8A5300)),     // 暖阳
+    AppPalette("orange", Color(0xFFA03A20)),    // 橙霞
+    AppPalette("rose", Color(0xFF9C4058)),      // 玫瑰
+    AppPalette("violet", Color(0xFF6B4E9B)),    // 紫罗兰
+    AppPalette("slate", Color(0xFF4F5459))      // 石墨
 )
 
-/* ---------------- 4 套亮色 ---------------- */
-private val LightBlue = lightColorScheme(
-    primary = Color(0xFF0061A4),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD1E4FF),
-    onPrimaryContainer = Color(0xFF001D36),
-    secondary = Color(0xFF535F70),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD7E3F7),
-    onSecondaryContainer = Color(0xFF101C2B),
-    tertiary = Color(0xFF6B5778),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFF2DAFF),
-    onTertiaryContainer = Color(0xFF251431),
-    error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFFDFCFF),
-    onBackground = Color(0xFF1A1C1E),
-    surface = Color(0xFFFDFCFF),
-    onSurface = Color(0xFF1A1C1E),
-    surfaceVariant = Color(0xFFDFE2EB),
-    onSurfaceVariant = Color(0xFF43474E),
-    outline = Color(0xFF73777F),
-    outlineVariant = Color(0xFFC3C7CF)
-)
+val LocalAppTheme = staticCompositionLocalOf { AppTheme(appPalettes[0], false) }
 
-private val LightTeal = lightColorScheme(
-    primary = Color(0xFF00696D),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF9CF1F5),
-    onPrimaryContainer = Color(0xFF002021),
-    secondary = Color(0xFF4A6365),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFCCE7E8),
-    onSecondaryContainer = Color(0xFF051F20),
-    tertiary = Color(0xFF4F5F7B),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFD7E2FF),
-    onTertiaryContainer = Color(0xFF091C36),
-    error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFFAFDFC),
-    onBackground = Color(0xFF191C1C),
-    surface = Color(0xFFFAFDFC),
-    onSurface = Color(0xFF191C1C),
-    surfaceVariant = Color(0xFFDAE4E5),
-    onSurfaceVariant = Color(0xFF3F4849),
-    outline = Color(0xFF6F7979),
-    outlineVariant = Color(0xFFBEC8C9)
-)
-
-private val LightAmber = lightColorScheme(
-    primary = Color(0xFF8B5000),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFDCBE),
-    onPrimaryContainer = Color(0xFF2C1600),
-    secondary = Color(0xFF6F5B40),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF9DEBE),
-    onSecondaryContainer = Color(0xFF271904),
-    tertiary = Color(0xFF5C6133),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFE1E6AE),
-    onTertiaryContainer = Color(0xFF191E00),
-    error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFFFF8F3),
-    onBackground = Color(0xFF1F1B16),
-    surface = Color(0xFFFFF8F3),
-    onSurface = Color(0xFF1F1B16),
-    surfaceVariant = Color(0xFFF0E0D0),
-    onSurfaceVariant = Color(0xFF4F4539),
-    outline = Color(0xFF817567),
-    outlineVariant = Color(0xFFD3C4B4)
-)
-
-private val LightViolet = lightColorScheme(
-    primary = Color(0xFF6750A4),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFEADDFF),
-    onPrimaryContainer = Color(0xFF21005D),
-    secondary = Color(0xFF625B71),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE8DEF8),
-    onSecondaryContainer = Color(0xFF1D192B),
-    tertiary = Color(0xFF7D5260),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFD8E4),
-    onTertiaryContainer = Color(0xFF31111D),
-    error = Color(0xFFB3261E),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFF9DEDC),
-    onErrorContainer = Color(0xFF410E0B),
-    background = Color(0xFFFFFBFE),
-    onBackground = Color(0xFF1C1B1F),
-    surface = Color(0xFFFFFBFE),
-    onSurface = Color(0xFF1C1B1F),
-    surfaceVariant = Color(0xFFE7E0EC),
-    onSurfaceVariant = Color(0xFF49454F),
-    outline = Color(0xFF79747E),
-    outlineVariant = Color(0xFFCAC4D0)
-)
-
-/* ---------------- 3 套暗色 + 1 套纯黑 ---------------- */
-private val DarkBlue = darkColorScheme(
-    primary = Color(0xFF9ECAFF),
-    onPrimary = Color(0xFF003258),
-    primaryContainer = Color(0xFF00497D),
-    onPrimaryContainer = Color(0xFFD1E4FF),
-    secondary = Color(0xFFBBC7DB),
-    onSecondary = Color(0xFF253140),
-    secondaryContainer = Color(0xFF3B4858),
-    onSecondaryContainer = Color(0xFFD7E3F7),
-    tertiary = Color(0xFFD6BEE4),
-    onTertiary = Color(0xFF3B2948),
-    tertiaryContainer = Color(0xFF523F5F),
-    onTertiaryContainer = Color(0xFFF2DAFF),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF1A1C1E),
-    onBackground = Color(0xFFE2E2E6),
-    surface = Color(0xFF1A1C1E),
-    onSurface = Color(0xFFE2E2E6),
-    surfaceVariant = Color(0xFF43474E),
-    onSurfaceVariant = Color(0xFFC3C7CF),
-    outline = Color(0xFF8D9199),
-    outlineVariant = Color(0xFF5E6268)
-)
-
-private val DarkForest = darkColorScheme(
-    primary = Color(0xFF4CD9DE),
-    onPrimary = Color(0xFF003739),
-    primaryContainer = Color(0xFF004F51),
-    onPrimaryContainer = Color(0xFF6FF6FB),
-    secondary = Color(0xFFB1CCCD),
-    onSecondary = Color(0xFF1C3435),
-    secondaryContainer = Color(0xFF334B4C),
-    onSecondaryContainer = Color(0xFFCCE7E8),
-    tertiary = Color(0xFFB7C8EB),
-    onTertiary = Color(0xFF21314C),
-    tertiaryContainer = Color(0xFF374763),
-    onTertiaryContainer = Color(0xFFD7E2FF),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF191C1C),
-    onBackground = Color(0xFFE0E3E3),
-    surface = Color(0xFF191C1C),
-    onSurface = Color(0xFFE0E3E3),
-    surfaceVariant = Color(0xFF3F4849),
-    onSurfaceVariant = Color(0xFFBEC8C9),
-    outline = Color(0xFF899393),
-    outlineVariant = Color(0xFF4A5354)
-)
-
-private val DarkCoffee = darkColorScheme(
-    primary = Color(0xFFFFB86B),
-    onPrimary = Color(0xFF4A2800),
-    primaryContainer = Color(0xFF6A3C00),
-    onPrimaryContainer = Color(0xFFFFDCBE),
-    secondary = Color(0xFFD8C3A5),
-    onSecondary = Color(0xFF3B2E1A),
-    secondaryContainer = Color(0xFF534430),
-    onSecondaryContainer = Color(0xFFF5DFC0),
-    tertiary = Color(0xFFC2CC8B),
-    onTertiary = Color(0xFF2E3400),
-    tertiaryContainer = Color(0xFF444B18),
-    onTertiaryContainer = Color(0xFFDEE8A4),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF1F1B16),
-    onBackground = Color(0xFFEBE1D9),
-    surface = Color(0xFF1F1B16),
-    onSurface = Color(0xFFEBE1D9),
-    surfaceVariant = Color(0xFF4F4539),
-    onSurfaceVariant = Color(0xFFD2C4B8),
-    outline = Color(0xFF9B8F82),
-    outlineVariant = Color(0xFF5A4F42)
-)
-
-private val PureBlack = darkColorScheme(
-    primary = Color(0xFFD0BCFF),
-    onPrimary = Color(0xFF381E72),
-    primaryContainer = Color(0xFF4F378B),
-    onPrimaryContainer = Color(0xFFEADDFF),
-    secondary = Color(0xFFCCC2DC),
-    onSecondary = Color(0xFF332D41),
-    secondaryContainer = Color(0xFF4A4458),
-    onSecondaryContainer = Color(0xFFE8DEF8),
-    tertiary = Color(0xFFEFB8C8),
-    onTertiary = Color(0xFF492532),
-    tertiaryContainer = Color(0xFF633B48),
-    onTertiaryContainer = Color(0xFFFFD8E4),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFE6E1E9),
-    surface = Color(0xFF000000),
-    onSurface = Color(0xFFE6E1E9),
-    surfaceVariant = Color(0xFF1C1C1E),
-    onSurfaceVariant = Color(0xFFCAC4D0),
-    outline = Color(0xFF938F99),
-    outlineVariant = Color(0xFF3A3A3C)
-)
-
-val appThemeOptions: List<AppThemeOption> = listOf(
-    AppThemeOption("light_blue", "天空蓝", LightBlue, false),
-    AppThemeOption("light_teal", "青碧", LightTeal, false),
-    AppThemeOption("light_amber", "暖阳", LightAmber, false),
-    AppThemeOption("light_violet", "紫罗兰", LightViolet, false),
-    AppThemeOption("dark_blue", "夜空蓝", DarkBlue, true),
-    AppThemeOption("dark_forest", "深林绿", DarkForest, true),
-    AppThemeOption("dark_coffee", "暖棕", DarkCoffee, true),
-    AppThemeOption("pure_black", "纯黑", PureBlack, true)
-)
-
-val LocalAppTheme = staticCompositionLocalOf { appThemeOptions[4] }
+/** 按“跟随系统 / 亮色 / 暗色”决定是否使用暗色。 */
+fun isDarkTheme(mode: String, systemDark: Boolean): Boolean = when (mode) {
+    "light" -> false
+    "dark" -> true
+    else -> systemDark
+}
 
 @Composable
-fun SuboTheme(themeId: String = "dark_blue", content: @Composable () -> Unit) {
-    val option = appThemeOptions.firstOrNull { it.id == themeId } ?: appThemeOptions[4]
-    CompositionLocalProvider(LocalAppTheme provides option) {
-        MaterialTheme(colorScheme = option.scheme, content = content)
+fun SuboTheme(
+    paletteId: String = "blue",
+    dark: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val palette = appPalettes.firstOrNull { it.id == paletteId } ?: appPalettes[0]
+    val theme = AppTheme(palette, dark)
+    CompositionLocalProvider(LocalAppTheme provides theme) {
+        MaterialTheme(colorScheme = theme.scheme, content = content)
     }
+}
+
+/* ---------------- 亮色：浅底 + 主色 ---------------- */
+
+private fun buildLightScheme(seed: Color): ColorScheme {
+    val white = Color.White
+    val ink = Color(0xFF1B1B1F)
+    return lightColorScheme(
+        primary = seed,
+        onPrimary = white,
+        primaryContainer = lerp(white, seed, 0.16f),
+        onPrimaryContainer = lerp(Color.Black, seed, 0.55f),
+        inversePrimary = lerp(white, seed, 0.70f),
+        secondary = lerp(seed, Color(0xFF5B5D72), 0.55f),
+        onSecondary = white,
+        secondaryContainer = lerp(white, seed, 0.14f),
+        onSecondaryContainer = lerp(Color.Black, seed, 0.45f),
+        tertiary = lerp(seed, Color(0xFF7A5900), 0.45f),
+        onTertiary = white,
+        tertiaryContainer = lerp(white, lerp(seed, Color(0xFF7A5900), 0.45f), 0.18f),
+        onTertiaryContainer = lerp(Color.Black, seed, 0.50f),
+        error = Color(0xFFBA1A1A),
+        onError = white,
+        errorContainer = Color(0xFFFFDAD6),
+        onErrorContainer = Color(0xFF410002),
+        background = lerp(white, seed, 0.03f),
+        onBackground = ink,
+        surface = lerp(white, seed, 0.03f),
+        onSurface = ink,
+        surfaceVariant = lerp(white, seed, 0.09f),
+        onSurfaceVariant = lerp(Color(0xFF2F3036), seed, 0.18f),
+        surfaceTint = seed,
+        inverseSurface = Color(0xFF303034),
+        inverseOnSurface = Color(0xFFF3F0F4),
+        outline = lerp(Color(0xFF6F7278), seed, 0.25f),
+        outlineVariant = lerp(Color(0xFFC7C8CE), seed, 0.30f),
+        surfaceContainerLowest = white,
+        surfaceContainerLow = lerp(white, seed, 0.05f),
+        surfaceContainer = lerp(white, seed, 0.07f),
+        surfaceContainerHigh = lerp(white, seed, 0.10f),
+        surfaceContainerHighest = lerp(white, seed, 0.13f)
+    )
+}
+
+/* ---------------- 暗色：纯黑 + 提亮后的主色 ---------------- */
+
+private fun buildDarkScheme(seed: Color): ColorScheme {
+    val black = Color.Black
+    val primary = lerp(Color.White, seed, 0.58f)
+    return darkColorScheme(
+        primary = primary,
+        onPrimary = lerp(black, seed, 0.30f),
+        primaryContainer = lerp(black, seed, 0.55f),
+        onPrimaryContainer = lerp(Color.White, seed, 0.85f),
+        inversePrimary = seed,
+        secondary = lerp(Color.White, seed, 0.45f),
+        onSecondary = lerp(black, seed, 0.30f),
+        secondaryContainer = lerp(black, seed, 0.40f),
+        onSecondaryContainer = lerp(Color.White, seed, 0.80f),
+        tertiary = lerp(Color.White, Color(0xFFE7C46A), 0.60f),
+        onTertiary = Color(0xFF2A1D00),
+        tertiaryContainer = lerp(black, Color(0xFF7A5900), 0.60f),
+        onTertiaryContainer = Color(0xFFFFE7B0),
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
+        // 背景与 surface 纯黑，容器层级用极深灰，兼顾 OLED 与卡片区分
+        background = black,
+        onBackground = Color(0xFFE6E1E9),
+        surface = black,
+        onSurface = Color(0xFFE6E1E9),
+        surfaceVariant = Color(0xFF141418),
+        onSurfaceVariant = Color(0xFFC9C4CF),
+        surfaceTint = primary,
+        inverseSurface = Color(0xFFE6E1E9),
+        inverseOnSurface = Color(0xFF303034),
+        outline = Color(0xFF938F99),
+        outlineVariant = Color(0xFF2C2C31),
+        surfaceContainerLowest = black,
+        surfaceContainerLow = Color(0xFF0A0A0C),
+        surfaceContainer = Color(0xFF111114),
+        surfaceContainerHigh = Color(0xFF18181C),
+        surfaceContainerHighest = Color(0xFF1F1F24)
+    )
 }
 
 /* ---------------- 界面语义色：全部从 ColorScheme 角色取 ---------------- */

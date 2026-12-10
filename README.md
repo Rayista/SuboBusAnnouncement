@@ -21,7 +21,7 @@ The app also ships with a built-in route editor, an audiolist rule override pane
 Its data package is **100% compatible** with the in-vehicle announcers made by Basitong (巴视通), Nanda Soft (南大苏富特) and Jiangning Bus Information Technology (江宁公交信息科技) — see [Compatibility with in-vehicle announcer data formats](#compatibility-with-in-vehicle-announcer-data-formats).
 
 - **Package**: `org.rayista.subobus`
-- **Version**: 3.16 (versionCode 37)
+- **Version**: 3.18 (versionCode 39)
 - **Minimum Android**: 8.0 (API 26), target API 34
 - **Tech stack**: Kotlin, Jetpack Compose, Material 3
 
@@ -41,6 +41,7 @@ Its data package is **100% compatible** with the in-vehicle announcers made by B
 - **Haptic feedback** on every main-screen button (can be turned off).
 - **Keep screen on** while the app is in the foreground (can be turned off).
 - **Runs in the background**: the app runs as a foreground service with a persistent notification carrying **Announce** and **Stop** buttons that behave exactly like the on-screen ones. GPS and automatic arrival/departure announcements keep working after you leave the screen.
+- **Cross-app floating window**: an optional draggable overlay (route/terminus, current stop, Up / Announce / Stop / Down) appears over other apps while this app is in the background, and disappears when you return.
 
 ### 2. Automatic arrival / departure
 
@@ -63,7 +64,11 @@ Its data package is **100% compatible** with the in-vehicle announcers made by B
 
 Settings are grouped as follows and persist across restarts.
 
-**Theme**
+**Theme** (sub-page)
+- Opening the theme row leads to a sub-page whose top is a three-way connected button group: Light / Dark / System.
+- **Eight palettes** (Sky Blue, Teal, Forest, Sunny, Sunrise, Rose, Violet, Graphite) that work in **both light and dark**; each palette derives its own light and dark schemes.
+- The dark scheme always uses a **pure black** background (OLED), the light scheme a light background.
+- System mode simply follows the phone's light/dark setting.
 - Eight Material 3 palettes: 4 light (Sky Blue, Teal, Amber, Violet), 3 dark (Night Blue, Forest, Coffee) and 1 pure black for OLED.
 - Colors are taken from Material 3 color roles, so the whole app switches consistently.
 
@@ -73,6 +78,7 @@ Settings are grouped as follows and persist across restarts.
 - **Loudness normalization**: quiet recordings are boosted toward the target loudness; loud recordings are left untouched. Maximum boost is 15 dB; results are cached per file.
 - **Language**: switch the interface between Simplified Chinese, Traditional Chinese and English. Only interface text changes; CSV data, stop names and audio file names are untouched. On first launch the language follows the system (Traditional Chinese system → 繁體中文, other Chinese → 简体中文, everything else → English); after that the manual choice wins.
 - **Run in background**: when on, a persistent notification (with **Announce** and **Stop**) is shown and GPS plus automatic announcements keep running in the background. When off, the notification disappears and the app is no longer kept alive in the background; foreground use is unaffected.
+- **Floating window in background**: with the overlay permission granted, a draggable cross-app window appears only while the app is in the background.
 
 **Announcement settings**
 - **Limit-speed override**: when on, all stops use one manual limit from 1 to 999 km/h; when off, the per-stop limit in the route CSV is used.
