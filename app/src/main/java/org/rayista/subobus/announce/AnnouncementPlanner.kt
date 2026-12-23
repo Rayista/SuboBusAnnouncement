@@ -3,6 +3,7 @@ package org.rayista.subobus.announce
 import org.rayista.subobus.data.AudioRule
 import org.rayista.subobus.data.DataStore
 import org.rayista.subobus.data.Stop
+import org.rayista.subobus.data.ruleVariant
 import java.io.File
 
 /** 播放声道：分离声道实验功能用。 */
@@ -61,8 +62,20 @@ class AnnouncementPlanner(private val data: DataStore) {
 
         fun cuesOf(type: String, stopIndex: Int): List<AudioCue> =
             slotsOf(type, stopIndex)
-                .mapNotNull { data.audioFile(it) }
+                .mapNotNull { data.audioFile(it, ruleVariant(type)) }
                 .map { AudioCue(it, channelFor(type, separateChannels)) }
+
+        /** 一类播报的语音：普通话 → 方言 → 英文（后两类默认关闭，开了才播）。 */
+        fun cuesWithVariants(type: String, stopIndex: Int): List<AudioCue> {
+            val pair = VARIANT_PAIRS[type]
+            val cues = mutableListOf<AudioCue>()
+            cues.addAll(cuesOf(type, stopIndex))
+            if (pair != null) {
+                cues.addAll(cuesOf(pair.first, stopIndex))
+                cues.addAll(cuesOf(pair.second, stopIndex))
+            }
+            return cues
+        }
 
         fun finish(type: String, cues: List<AudioCue>, stopIndex: Int) {
             // 没有任何可播音频就不生成这一步，避免出现空的播报
@@ -71,21 +84,18 @@ class AnnouncementPlanner(private val data: DataStore) {
             steps.add(AnnouncementStep(type, cues, detail, stopIndex))
         }
 
-        fun add(type: String, stopIndex: Int) {
-            finish(type, cuesOf(type, stopIndex), stopIndex)
-        }
-
-        /** 进站播报 + 进站外音 是同一步：先播进站播报，再播进站外音。 */
+        /** 进站播报 + 进站外音 是同一步：先播进站播报，再播进站外音（方言/英文跟在各自后面）。 */
         fun addArrival(stopIndex: Int) {
             val cues = mutableListOf<AudioCue>()
-            cues.addAll(cuesOf("进站播报", stopIndex))
+            cues.addAll(cuesWithVariants("进站播报", stopIndex))
             if (stops[stopIndex].external == "是") {
-                cues.addAll(cuesOf("进站外音", stopIndex))
+                cues.addAll(cuesWithVariants("进站外音", stopIndex))
             }
             finish("进站播报", cues, stopIndex)
         }
 
-        add("起点播报", 0)
+        // 起点播报也允许带方言/英文
+        finish("起点播报", cuesWithVariants("起点播报", 0), 0)
 
         for (i in 1 until stops.size) {
             val previous = i - 1
@@ -95,9 +105,9 @@ class AnnouncementPlanner(private val data: DataStore) {
                 val mainType = if (i == stops.size - 1) "终点预报" else "出站播报"
                 val cues = mutableListOf<AudioCue>()
                 if (stops[previous].external == "是") {
-                    cues.addAll(cuesOf("出站外音", previous))
+                    cues.addAll(cuesWithVariants("出站外音", previous))
                 }
-                cues.addAll(cuesOf(mainType, previous))
+                cues.addAll(cuesWithVariants(mainType, previous))
                 finish(mainType, cues, previous)
             }
             // 终点站不播进站外音和进站播报，直接交给终点播报
@@ -105,18 +115,34 @@ class AnnouncementPlanner(private val data: DataStore) {
             addArrival(i)
         }
 
-        add("终点播报", stops.size - 1)
+        val last = stops.size - 1
+        finish("终点播报", cuesWithVariants("终点播报", last), last)
         return steps
     }
 
-    /** 分离声道时：外音全部走左声道，主播报全部走右声道。 */
+    /** 分离声道时：外音全部走左声道，其余播报（含方言/英文）全部走右声道。 */
     private fun channelFor(type: String, separate: Boolean): PlayChannel {
         if (!separate) return PlayChannel.BOTH
         return when (type) {
-            "进站外音", "出站外音" -> PlayChannel.LEFT
-            "起点播报", "终点播报", "终点预报", "进站播报", "出站播报" -> PlayChannel.RIGHT
+            "进站外音", "出站外音", "方言进外", "方言出外", "英文进外", "英文出外" -> PlayChannel.LEFT
+            "起点播报", "终点播报", "终点预报", "进站播报", "出站播报",
+            "方言起点", "方言终点", "方言终预", "方言进站", "方言出站",
+            "英文起点", "英文终点", "英文终预", "英文进站", "英文出站" -> PlayChannel.RIGHT
             else -> PlayChannel.BOTH
         }
+    }
+
+    private companion object {
+        /** 简体类型 →（方言类型, 英文类型） */
+        val VARIANT_PAIRS = mapOf(
+            "起点播报" to ("方言起点" to "英文起点"),
+            "终点播报" to ("方言终点" to "英文终点"),
+            "终点预报" to ("方言终预" to "英文终预"),
+            "进站播报" to ("方言进站" to "英文进站"),
+            "出站播报" to ("方言出站" to "英文出站"),
+            "进站外音" to ("方言进外" to "英文进外"),
+            "出站外音" to ("方言出外" to "英文出外")
+        )
     }
 
     private fun resolve(token: String, route: String, stops: List<Stop>, index: Int): String? {

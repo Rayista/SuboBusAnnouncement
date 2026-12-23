@@ -12,7 +12,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
@@ -28,14 +33,22 @@ import org.rayista.subobus.ui.RulesEditorScreen
 import org.rayista.subobus.ui.SettingsScreen
 import org.rayista.subobus.ui.SuboTheme
 import org.rayista.subobus.ui.isDarkTheme
+import org.rayista.subobus.ui.sharedAxisX
 import org.rayista.subobus.vm.BusViewModel
 import org.rayista.subobus.vm.RouteEditorViewModel
 import java.io.File
+
+/** 顶层页面及其层级：层级只用于决定转场方向（前进 / 返回）。 */
+private enum class AppScreen(val depth: Int) {
+    MAIN(0), SETTINGS(1), EDITOR(2), RULES_EDITOR(2)
+}
 
 class MainActivity : ComponentActivity() {
 
     // 页面状态放在 Activity 上，收到“分享导入”时可以强制回到主界面
     private var showSettings by mutableStateOf(false)
+    // 设置页内部的二级页面：""=设置首页, "theme"/"rules"/"overlay"
+    private var settingsPage by mutableStateOf("")
     private var editorOpen by mutableStateOf(false)
     private var rulesEditorOpen by mutableStateOf(false)
     private var rulesDraft by mutableStateOf("")
@@ -83,32 +96,55 @@ class MainActivity : ComponentActivity() {
             SuboTheme(paletteId = state.themePaletteId, dark = dark) {
               CompositionLocalProvider(LocalStrings provides stringsFor(state.language)) {
                 BackHandler(enabled = showSettings && !editorOpen && !rulesEditorOpen) {
-                    showSettings = false
+                    // 二级页面优先返回上一页；已在设置首页时才退回主界面
+                    if (settingsPage.isNotEmpty()) settingsPage = "" else showSettings = false
                 }
 
-                if (rulesEditorOpen) {
-                    RulesEditorScreen(
-                        initialText = rulesDraft,
-                        onBack = { rulesEditorOpen = false },
-                        onSave = { text ->
-                            vm.saveRulesText(text)
-                            rulesEditorOpen = false
-                        }
-                    )
-                } else if (editorOpen) {
-                    RouteEditorScreen(
-                        vm = editorVm,
-                        onBack = { editorOpen = false },
-                        onSaved = { route -> vm.refreshRoutes(route) },
-                        onDeleted = { route ->
-                            editorOpen = false
-                            vm.refreshAfterDelete(route)
-                        }
-                    )
-                } else if (showSettings) {
-                    SettingsScreen(
-                        state = state,
-                        onBack = { showSettings = false },
+                val screen = when {
+                    rulesEditorOpen -> AppScreen.RULES_EDITOR
+                    editorOpen -> AppScreen.EDITOR
+                    showSettings -> AppScreen.SETTINGS
+                    else -> AppScreen.MAIN
+                }
+
+                // 主界面 / 设置 / 编辑器之间用 MD3 Expressive shared axis X 过渡；
+                // 容器自带不透明背景，交叉淡入淡出时不会露出窗口底色造成整屏闪一下
+                AnimatedContent(
+                    targetState = screen,
+                    transitionSpec = { sharedAxisX(forward = targetState.depth > initialState.depth) },
+                    label = "appScreen",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                ) { target ->
+                    when (target) {
+                        AppScreen.RULES_EDITOR -> RulesEditorScreen(
+                            initialText = rulesDraft,
+                            onBack = { rulesEditorOpen = false },
+                            onSave = { text ->
+                                vm.saveRulesText(text)
+                                rulesEditorOpen = false
+                            }
+                        )
+
+                        AppScreen.EDITOR -> RouteEditorScreen(
+                            vm = editorVm,
+                            onBack = { editorOpen = false },
+                            onSaved = { route -> vm.refreshRoutes(route) },
+                            onDeleted = { route ->
+                                editorOpen = false
+                                vm.refreshAfterDelete(route)
+                            }
+                        )
+
+                        AppScreen.SETTINGS -> SettingsScreen(
+                            state = state,
+                            page = settingsPage,
+                            onPageChange = { settingsPage = it },
+                            onBack = {
+                                settingsPage = ""
+                                showSettings = false
+                            },
                         onImportRoutesZip = { vm.importRoutesZip(it) },
                         onImportAudioZip = { vm.importAudioZip(it) },
                         onImportRules = { vm.importRules(it) },
@@ -116,6 +152,7 @@ class MainActivity : ComponentActivity() {
                         onExportAll = { vm.exportAllData(it) },
                         onSelectRoute = {
                             vm.selectRoute(it)
+                            settingsPage = ""
                             showSettings = false
                         },
                         onEditRoute = { route ->
@@ -143,6 +180,11 @@ class MainActivity : ComponentActivity() {
                             rulesEditorOpen = true
                         },
                         onSeparateChannels = { vm.setSeparateChannels(it) },
+                        onAngleCheck = { vm.setAngleCheck(it) },
+                        onOverspeedDuration = { vm.setOverspeedDuration(it) },
+                        onOverlayScale = { vm.setOverlayScale(it) },
+                        onOverlayAlpha = { vm.setOverlayAlpha(it) },
+                        onOverlayButton = { id, on -> vm.setOverlayButton(id, on) },
                         onThemeMode = { vm.setThemeMode(it) },
                         onThemePalette = { vm.setThemePalette(it) },
                         onOverlayEnabled = { vm.setOverlayEnabled(it) },
@@ -152,19 +194,23 @@ class MainActivity : ComponentActivity() {
                         onLanguage = { vm.setLanguage(it) },
                         onBackgroundRun = { vm.setBackgroundRun(it) }
                     )
-                } else {
-                    MainScreen(
-                        state = state,
-                        onAnnounce = { vm.announce() },
-                        onStop = { vm.stop() },
-                        onRepeat = { vm.repeat() },
-                        onSettings = { showSettings = true },
-                        onDirection = { vm.toggleDirection() },
-                        onKey = { vm.pressKey(it) },
-                        onPrevStation = { vm.moveStation(-1) },
-                        onNextStation = { vm.moveStation(1) },
-                        onOverwriteLocation = { vm.overwriteStationLocation() }
-                    )
+
+                        else -> MainScreen(
+                            state = state,
+                            onAnnounce = { vm.announce() },
+                            onStop = { vm.stop() },
+                            onRepeat = { vm.repeat() },
+                            onSettings = {
+                                settingsPage = ""
+                                showSettings = true
+                            },
+                            onDirection = { vm.toggleDirection() },
+                            onKey = { vm.pressKey(it) },
+                            onPrevStation = { vm.moveStation(-1) },
+                            onNextStation = { vm.moveStation(1) },
+                            onOverwriteLocation = { vm.overwriteStationLocation() }
+                        )
+                    }
                 }
               }
             }
@@ -204,6 +250,7 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(ShareImportActivity.EXTRA_SCOPE)
 
         showSettings = false
+        settingsPage = ""
         editorOpen = false
 
         val uri = Uri.fromFile(File(path))

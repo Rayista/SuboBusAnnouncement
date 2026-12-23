@@ -11,6 +11,19 @@ const val AUTO_OVERLAP_RADIUS_METERS = 5
 /** 出站半径（米）：从重合状态离开到这个距离触发出站。 */
 const val AUTO_DEPARTURE_RADIUS_METERS = 50
 
+/** 方向校验允许的航向误差（度）：车头方向与站点角度相差超过它就认为「方向不对」。 */
+const val AUTO_HEADING_TOLERANCE_DEGREES = 45.0
+
+/**
+ * 判断 GPS 航向与站点「角度」是否一致（±45°）。
+ * 站点角度为 0 或超过 360 视为未设置，直接返回 false（调用方自行决定是否放行）。
+ */
+fun headingMatchesAngle(heading: Double, angle: Double): Boolean {
+    if (angle <= 0.0 || angle > 360.0) return false
+    val diff = ((heading - angle) % 360.0 + 360.0) % 360.0
+    return diff <= AUTO_HEADING_TOLERANCE_DEGREES || diff >= 360.0 - AUTO_HEADING_TOLERANCE_DEGREES
+}
+
 /** 自动播报事件的类型。 */
 enum class AutoAnnounceType(val label: String) {
     ARRIVAL("进站"),
@@ -54,6 +67,13 @@ class AutoAnnounceEngine(
     /** 手动覆盖的进站半径；null 表示按线路 CSV 的站前里程。 */
     private var arrivalOverride: Int? = null
 
+    /** 角度校验开关（实验性）：开启后按站点角度过滤进站播报。 */
+    private var angleCheck: Boolean = false
+
+    fun setAngleCheck(enabled: Boolean) {
+        angleCheck = enabled
+    }
+
     /**
      * 应用“进出站灵敏度”设置：
      * - arrival 为 null 时按 CSV 的站前里程；否则所有站点统一用它。
@@ -81,6 +101,7 @@ class AutoAnnounceEngine(
         val name: String,
         val lat: Double,
         val lon: Double,
+        val angle: Double,
         val arrivalRadius: Int
     )
 
@@ -104,6 +125,7 @@ class AutoAnnounceEngine(
                 name = stop.name,
                 lat = toDecimal(stop.lat),
                 lon = toDecimal(stop.lon),
+                angle = stop.angle,
                 arrivalRadius = radius
             )
         }
@@ -116,7 +138,7 @@ class AutoAnnounceEngine(
      * 输入一次 GPS 位置（十进制度），返回本次新触发的事件（可能为空列表）。
      * 无效坐标（0/0）直接忽略，防止无定位时误触发。
      */
-    fun onLocation(lat: Double, lon: Double): List<AutoAnnounceEvent> {
+    fun onLocation(lat: Double, lon: Double, heading: Double? = null): List<AutoAnnounceEvent> {
         if (lat == 0.0 && lon == 0.0) return emptyList()
         val events = mutableListOf<AutoAnnounceEvent>()
 
@@ -144,10 +166,15 @@ class AutoAnnounceEngine(
             }
             // 起点站不按“抵达”播报，等车辆离开重合区域后由出站逻辑触发“起点播报”
             if (point.index == 0) continue
-            if (point.index !in arrivalTriggered && distance <= point.arrivalRadius) {
-                arrivalTriggered.add(point.index)
-                events.add(AutoAnnounceEvent(point.index, AutoAnnounceType.ARRIVAL, point.name))
-            }
+            if (point.index in arrivalTriggered) continue
+            if (distance > point.arrivalRadius) continue
+            // 角度校验：站点有合法角度且拿到航向时，方向偏差超过 45° 不播报
+            if (angleCheck && heading != null &&
+                point.angle > 0.0 && point.angle <= 360.0 &&
+                !headingMatchesAngle(heading, point.angle)
+            ) continue
+            arrivalTriggered.add(point.index)
+            events.add(AutoAnnounceEvent(point.index, AutoAnnounceType.ARRIVAL, point.name))
         }
 
         // 事件顺序：先播上一站的出站，再播本站的进站

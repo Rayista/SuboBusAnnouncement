@@ -11,6 +11,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,11 +32,15 @@ import org.rayista.subobus.announce.AudioPlayer
 import org.rayista.subobus.announce.AutoAnnounceEngine
 import org.rayista.subobus.announce.AutoAnnounceEvent
 import org.rayista.subobus.announce.AutoAnnounceType
+import org.rayista.subobus.announce.AUTO_DEFAULT_ARRIVAL_RADIUS_METERS
 import org.rayista.subobus.announce.AUTO_DEPARTURE_RADIUS_METERS
 import org.rayista.subobus.announce.AUTO_OVERLAP_RADIUS_METERS
+import org.rayista.subobus.announce.headingMatchesAngle
 import org.rayista.subobus.data.AppSettings
 import org.rayista.subobus.data.AudioRule
+import org.rayista.subobus.data.DEFAULT_OVERLAY_BUTTONS
 import org.rayista.subobus.data.SettingsStore
+import org.rayista.subobus.data.defaultRuleEnabled
 import org.rayista.subobus.data.ZipScope
 import org.rayista.subobus.data.DataStore
 import org.rayista.subobus.data.Importer
@@ -93,14 +98,11 @@ data class UiState(
     val departureSensitivity: Int = 50,
     val doubleTapOverwrite: Boolean = false,
     val ruleOverride: Boolean = false,
-    val ruleStart: Boolean = true,
-    val ruleEnd: Boolean = true,
-    val ruleEndForecast: Boolean = true,
-    val ruleArrival: Boolean = true,
-    val ruleDeparture: Boolean = true,
-    val ruleArrivalExternal: Boolean = true,
-    val ruleDepartureExternal: Boolean = true,
+    /** 21 类规则各自的覆写开关 */
+    val ruleFlags: Map<String, Boolean> = emptyMap(),
     val separateChannels: Boolean = false,
+    /** 实验性：角度校验（含自动切换上下行） */
+    val angleCheck: Boolean = false,
     /** 主题模式：system / light / dark */
     val themeMode: String = "system",
     /** 选中的配色（亮/暗共用） */
@@ -114,10 +116,18 @@ data class UiState(
     val overspeedRepeat: Int = 2,
     /** 超速提醒间隔（秒） */
     val overspeedInterval: Int = 5,
+    /** 持续超速多久才播报（秒） */
+    val overspeedDuration: Int = 5,
     /** 开启后台运行（常驻通知 + 后台定位报站） */
     val backgroundRun: Boolean = true,
     /** 后台显示悬浮窗 */
-    val overlayEnabled: Boolean = false
+    val overlayEnabled: Boolean = false,
+    /** 悬浮窗缩放比例（0.20 ~ 1.20） */
+    val overlayScale: Float = 1f,
+    /** 悬浮窗透明度（0.10 ~ 1.00） */
+    val overlayAlpha: Float = 1f,
+    /** 悬浮窗显示哪些按钮 */
+    val overlayButtons: Set<String> = DEFAULT_OVERLAY_BUTTONS
 )
 
 class BusViewModel(app: Application) : AndroidViewModel(app) {
@@ -137,14 +147,9 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             departureSensitivity = settings.departureSensitivity,
             doubleTapOverwrite = settings.doubleTapOverwrite,
             ruleOverride = settings.ruleOverride,
-            ruleStart = settings.ruleStart,
-            ruleEnd = settings.ruleEnd,
-            ruleEndForecast = settings.ruleEndForecast,
-            ruleArrival = settings.ruleArrival,
-            ruleDeparture = settings.ruleDeparture,
-            ruleArrivalExternal = settings.ruleArrivalExternal,
-            ruleDepartureExternal = settings.ruleDepartureExternal,
+            ruleFlags = settings.ruleFlags,
             separateChannels = settings.separateChannels,
+            angleCheck = settings.angleCheck,
             themeMode = settings.themeMode,
             themePaletteId = settings.themePalette,
             overspeedEnabled = settings.overspeedEnabled,
@@ -154,8 +159,12 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             language = settings.language,
             overspeedRepeat = settings.overspeedRepeat,
             overspeedInterval = settings.overspeedInterval,
+            overspeedDuration = settings.overspeedDuration,
             backgroundRun = settings.backgroundRun,
-            overlayEnabled = settings.overlayEnabled
+            overlayEnabled = settings.overlayEnabled,
+            overlayScale = settings.overlayScale,
+            overlayAlpha = settings.overlayAlpha,
+            overlayButtons = settings.overlayButtons
         )
     )
         private set
@@ -182,6 +191,9 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     private var playJob: Job? = null
     private var locationManager: LocationManager? = null
     private var nextPoint: Pair<Double, Double>? = null
+    /** 反方向站点缓存：角度校验发现上下行反了时用来自动切换 */
+    private var oppositeStops: List<Stop> = emptyList()
+    private var lastAutoSwitchAt = 0L
 
     /** CSV 里的经纬度是“度分”格式，例如 11930.6582 = 119°30.6582′，转成十进制度 */
     private fun csvToDecimal(value: Double): Double {
@@ -227,6 +239,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         applyEngineSensitivity()
+        applyAngleCheck()
         viewModelScope.launch {
             val copied = data.prepare()
             val routes = data.listRoutes()
@@ -257,16 +270,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 按设置覆写 audiolist.csv 的“是否播报”；未开启覆写时完全按 CSV。 */
-    private fun isRuleEnabled(type: String): Boolean = when (type) {
-        "起点播报" -> settings.ruleStart
-        "终点播报" -> settings.ruleEnd
-        "终点预报" -> settings.ruleEndForecast
-        "进站播报" -> settings.ruleArrival
-        "出站播报" -> settings.ruleDeparture
-        "进站外音" -> settings.ruleArrivalExternal
-        "出站外音" -> settings.ruleDepartureExternal
-        else -> true
-    }
+    private fun isRuleEnabled(type: String): Boolean =
+        settings.ruleFlags[type] ?: defaultRuleEnabled(type)
 
     private fun effectiveRules(): List<AudioRule> {
         val base = data.loadRules()
@@ -313,6 +318,12 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         val actualUp = if (data.hasDirection(route, up)) up else true
 
         stops = data.loadStops(route, actualUp)
+        // 双向线路才需要反方向站点；单向线路留空即可
+        if (hasS && hasX) {
+            oppositeStops = data.loadStops(route, !actualUp)
+        } else {
+            oppositeStops = emptyList()
+        }
         steps = planner.build(route, stops, effectiveRules(), settings.separateChannels)
         // 换线/换方向后，进站、出站和“重合”状态全部重新开始
         autoEngine.reset(stops)
@@ -389,6 +400,11 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 把灵敏度设置同步到自动判定引擎；关时按 CSV 站前里程 + 默认重合/出站半径。 */
+    /** 把「角度校验」开关同步给自动判定引擎。 */
+    private fun applyAngleCheck() {
+        autoEngine.setAngleCheck(settings.angleCheck)
+    }
+
     private fun applyEngineSensitivity() {
         if (settings.sensitivityOverride) {
             autoEngine.setSensitivity(
@@ -452,28 +468,11 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         rebuildSteps()
     }
 
-    /** 某个播报类型是否播报（覆写 audiolist.csv 时生效）。 */
+    /** 某个播报类型是否播报（覆写 audiolist.csv 时生效），共 21 类。 */
     fun setRuleEnabled(type: String, enabled: Boolean) {
-        val s = when (type) {
-            "起点播报" -> settings.copy(ruleStart = enabled)
-            "终点播报" -> settings.copy(ruleEnd = enabled)
-            "终点预报" -> settings.copy(ruleEndForecast = enabled)
-            "进站播报" -> settings.copy(ruleArrival = enabled)
-            "出站播报" -> settings.copy(ruleDeparture = enabled)
-            "进站外音" -> settings.copy(ruleArrivalExternal = enabled)
-            "出站外音" -> settings.copy(ruleDepartureExternal = enabled)
-            else -> settings
-        }
-        updateSettings(s)
-        uiState = uiState.copy(
-            ruleStart = s.ruleStart,
-            ruleEnd = s.ruleEnd,
-            ruleEndForecast = s.ruleEndForecast,
-            ruleArrival = s.ruleArrival,
-            ruleDeparture = s.ruleDeparture,
-            ruleArrivalExternal = s.ruleArrivalExternal,
-            ruleDepartureExternal = s.ruleDepartureExternal
-        )
+        val flags = settings.ruleFlags + (type to enabled)
+        updateSettings(settings.copy(ruleFlags = flags))
+        uiState = uiState.copy(ruleFlags = flags)
         rebuildSteps()
     }
 
@@ -481,6 +480,43 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         updateSettings(settings.copy(separateChannels = enabled))
         uiState = uiState.copy(separateChannels = enabled)
         rebuildSteps()
+    }
+
+    /** 实验性：角度校验开关。 */
+    fun setAngleCheck(enabled: Boolean) {
+        updateSettings(settings.copy(angleCheck = enabled))
+        uiState = uiState.copy(angleCheck = enabled)
+        applyAngleCheck()
+    }
+
+    /** 持续超速时长（秒）：超速要持续这么久才播报。 */
+    fun setOverspeedDuration(seconds: Int) {
+        val value = seconds.coerceIn(1, 999)
+        updateSettings(settings.copy(overspeedDuration = value))
+        uiState = uiState.copy(overspeedDuration = value)
+    }
+
+    /** 悬浮窗缩放比例：20% ~ 120%，立即生效并保存。 */
+    fun setOverlayScale(scale: Float) {
+        val next = scale.coerceIn(0.20f, 1.20f)
+        if (next == settings.overlayScale) return
+        updateSettings(settings.copy(overlayScale = next))
+        uiState = uiState.copy(overlayScale = next)
+    }
+
+    /** 悬浮窗透明度：10% ~ 100%，立即生效并保存。 */
+    fun setOverlayAlpha(alpha: Float) {
+        val next = alpha.coerceIn(0.10f, 1.00f)
+        if (next == settings.overlayAlpha) return
+        updateSettings(settings.copy(overlayAlpha = next))
+        uiState = uiState.copy(overlayAlpha = next)
+    }
+
+    /** 悬浮窗显示哪些按钮（8 个主界面按钮可自由勾选）。 */
+    fun setOverlayButton(id: String, enabled: Boolean) {
+        val buttons = if (enabled) settings.overlayButtons + id else settings.overlayButtons - id
+        updateSettings(settings.copy(overlayButtons = buttons))
+        uiState = uiState.copy(overlayButtons = buttons)
     }
 
     /** 主题模式：system 跟随系统 / light 亮色 / dark 暗色 */
@@ -821,25 +857,44 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * 超速提醒：触发一次后连续播“超速语音”N 次（默认 2 次，中间不留间隔），
-     * 若仍持续超速，间隔设定秒数（默认 5 秒）后再播一轮。
-     * 独立播放器，可与报站/服务音叠加。
+     * 超速提醒：
+     * - 持续超速超过「超速时长」后才播第一轮（默认 2 次，连续播完）；
+     * - 仍持续超速时，每过「超速间隔」再播一轮；
+     * - 速度回落（不再超速）就清空计时，下次再超速要重新等满「超速时长」，与间隔无关。
      */
     private fun startOverspeedMonitor() {
         overspeedJob?.cancel()
         overspeedJob = viewModelScope.launch {
             val file = data.audioFile("超速语音")
+            var overSince = 0L
+            var active = false
+            var nextRoundAt = 0L
             while (isActive) {
+                val now = System.currentTimeMillis()
                 val limit = uiState.limit
-                if (file != null && settings.overspeedEnabled && limit > 0 && uiState.speed > limit) {
-                    // 触发一次：连续播 N 次（中间不留间隔）
-                    val times = settings.overspeedRepeat.coerceIn(1, 20)
-                    overspeedPlayer.play(List(times) { AudioCue(file) })
-                    // 仍然超速的话，等设置的间隔后再来一轮
-                    delay(settings.overspeedInterval.coerceIn(1, 999) * 1000L)
+                val hot = file != null && settings.overspeedEnabled && limit > 0 && uiState.speed > limit
+                if (hot) {
+                    if (overSince == 0L) overSince = now
+                    val due = if (!active) {
+                        now - overSince >= settings.overspeedDuration.coerceIn(1, 999) * 1000L
+                    } else {
+                        now >= nextRoundAt
+                    }
+                    if (due) {
+                        val audio = file
+                        if (audio != null) {
+                            active = true
+                            val times = settings.overspeedRepeat.coerceIn(1, 20)
+                            overspeedPlayer.play(List(times) { AudioCue(audio) })
+                            nextRoundAt = now + settings.overspeedInterval.coerceIn(1, 999) * 1000L
+                        }
+                    }
                 } else {
-                    delay(1000)
+                    overSince = 0L
+                    active = false
+                    nextRoundAt = 0L
                 }
+                delay(200)
             }
         }
     }
@@ -932,6 +987,40 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * 角度校验的「自动切换上下行」：
+     * 当前方向附近没有角度匹配的站，而反方向有角度匹配的站时，说明上下行设反了，自动切过去。
+     */
+    private fun maybeAutoSwitchDirection(heading: Double?) {
+        if (!settings.angleCheck || heading == null) return
+        if (!uiState.canSwitch || stops.isEmpty() || oppositeStops.isEmpty()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastAutoSwitchAt < 5000) return
+
+        fun stopMatches(stop: Stop): Boolean {
+            if (stop.lat == 0.0 && stop.lon == 0.0) return false
+            if (!headingMatchesAngle(heading, stop.angle)) return false
+            val radius = when {
+                settings.sensitivityOverride -> settings.arrivalSensitivity
+                stop.distanceBefore > 0 -> stop.distanceBefore
+                else -> AUTO_DEFAULT_ARRIVAL_RADIUS_METERS
+            }
+            val distance = distanceMeters(
+                uiState.currentLat, uiState.currentLon,
+                csvToDecimal(stop.lat), csvToDecimal(stop.lon)
+            )
+            return distance <= radius
+        }
+
+        if (stops.any { stopMatches(it) }) return
+        if (!oppositeStops.any { stopMatches(it) }) return
+
+        lastAutoSwitchAt = now
+        stopPlayback()
+        reloadRoute(uiState.route, !uiState.up)
+        feedback(strings.autoSwitched + " · " + uiState.routeMode)
+    }
+
     fun locationDenied() {
         uiState = uiState.copy(gps = "无")
     }
@@ -964,7 +1053,14 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             val hasValidFix = (lat != 0.0 || lon != 0.0) &&
                 location.accuracy <= AUTO_MAX_ACCURACY_METERS
             if (hasValidFix) {
-                val events = autoEngine.onLocation(lat, lon)
+                // 静止时 bearing 可能是 0（不可信），只在明显移动时才用航向做角度判断
+                val heading = if (location.hasBearing() && location.hasSpeed() && location.speed >= 1.0f) {
+                    location.bearing.toDouble()
+                } else {
+                    null
+                }
+                maybeAutoSwitchDirection(heading)
+                val events = autoEngine.onLocation(lat, lon, heading)
                 if (events.isNotEmpty()) playAutoEvents(events)
             }
         }

@@ -21,6 +21,10 @@ class DataStore(private val context: Context) {
 
     val busDir: File get() = File(context.filesDir, "bus")
     val mp3Dir: File get() = File(context.filesDir, "mp3")
+    /** 方言语音目录（与厂家 mp3f 对应） */
+    val mp3fDir: File get() = File(context.filesDir, "mp3f")
+    /** 英文语音目录（与厂家 mp3e 对应） */
+    val mp3eDir: File get() = File(context.filesDir, "mp3e")
     val systemDir: File get() = File(context.filesDir, "system")
 
     private val readyFlag: File get() = File(context.filesDir, ".data_ready")
@@ -174,7 +178,7 @@ class DataStore(private val context: Context) {
         val file = File(systemDir, "audiolist.csv")
         if (!file.exists()) return defaultRules()
         val rows = parseCsv(decodeCsv(file.readBytes()))
-        return rows.drop(1)
+        val parsed = rows.drop(1)
             .filter { it.firstOrNull()?.isNotBlank() == true }
             .map { row ->
                 val slots = (2..16).map { row.getOrNull(it)?.trim() ?: "" }
@@ -186,12 +190,29 @@ class DataStore(private val context: Context) {
                 )
             }
             .ifEmpty { defaultRules() }
+            .associateBy { it.type }
+        val missing = RULE_TYPES.filter { it !in parsed }
+        val defaults = defaultRules().associateBy { it.type }
+        // 老版本的 audiolist.csv 只有 7 行，缺的方言/英文 14 类用默认规则（默认关闭）补齐
+        val canonical = RULE_TYPES.map { type -> parsed[type] ?: defaults.getValue(type) }
+        val extras = parsed.values.filter { it.type !in RULE_TYPES }
+        val merged = canonical + extras
+        // 顺手把补出来的 14 行写回文件，方便用户直接编辑 audiolist.csv
+        if (missing.isNotEmpty()) {
+            try {
+                file.writeText(rulesCsv(merged), Charsets.UTF_8)
+            } catch (_: Exception) {
+            }
+        }
+        return merged
     }
 
     /** 读取内置 audiolist.csv 的文本；文件还不存在时给出默认规则的模板。 */
     fun rulesText(): String {
         val file = File(systemDir, "audiolist.csv")
         if (file.exists() && file.length() > 0) {
+            // 先走一遍 loadRules：老文件缺的方言/英文行会在这里补齐并写回
+            loadRules()
             return decodeCsv(file.readBytes())
         }
         return defaultRulesCsv()
@@ -205,13 +226,15 @@ class DataStore(private val context: Context) {
     }
 
     /** 用内置默认规则拼一份 CSV 模板，列数和解析逻辑保持一致。 */
-    private fun defaultRulesCsv(): String {
+    private fun defaultRulesCsv(): String = rulesCsv(defaultRules())
+
+    private fun rulesCsv(rules: List<AudioRule>): String {
         val header = buildList {
             add("播报类型")
             add("是否播报")
             repeat(15) { add("音源${it + 1}") }
         }
-        val rows = defaultRules().map { rule ->
+        val rows = rules.map { rule ->
             buildList {
                 add(rule.type)
                 add(if (rule.enabled) "是" else "否")
@@ -224,13 +247,19 @@ class DataStore(private val context: Context) {
     }
 
     /** 找不到 mp3 就返回 null，调用方直接跳过，不报错。 */
-    fun audioFile(name: String): File? {
+    fun audioFile(name: String, variant: String = ""): File? {
         val safe = name.trim()
             .replace("/", "_")
             .replace("\\", "_")
             .replace("..", "_")
         if (safe.isEmpty()) return null
-        val file = File(mp3Dir, "$safe.mp3")
+        // 方言只查 mp3f、英文只查 mp3e：目录里没有就跳过，避免误播普通话音源
+        val dir = when (variant) {
+            "f" -> mp3fDir
+            "e" -> mp3eDir
+            else -> mp3Dir
+        }
+        val file = File(dir, "$safe.mp3")
         return if (file.exists() && file.length() > 0) file else null
     }
 
@@ -371,7 +400,13 @@ class DataStore(private val context: Context) {
         var bytes = 0L
         try {
             ZipOutputStream(stream.buffered()).use { zip ->
-                listOf("bus" to busDir, "mp3" to mp3Dir, "system" to systemDir)
+                listOf(
+                    "bus" to busDir,
+                    "mp3" to mp3Dir,
+                    "mp3f" to mp3fDir,
+                    "mp3e" to mp3eDir,
+                    "system" to systemDir
+                )
                     .forEach { (prefix, dir) ->
                         if (!dir.exists()) return@forEach
                         dir.walkTopDown()
@@ -392,13 +427,33 @@ class DataStore(private val context: Context) {
         if (count == 0) t.exportNothing else t.exportDone(count, bytes / 1024 / 1024)
     }
 
-    private fun defaultRules(): List<AudioRule> = listOf(
-        AudioRule("起点播报", true, listOf("起点音1", "线路名称", "起点音2", "起点站", "起点音3", "终点站", "起点音4", "途径站", "起点音5", "起点音6", "下一站", "出站扩展")),
-        AudioRule("终点播报", true, listOf("进站广告", "终点音2", "终点站", "终点音4", "进站提示", "终点音5", "进站扩展")),
-        AudioRule("终点预报", true, listOf("出站广告", "终点音1", "终点音2", "出站提示", "终点站", "终点音3", "出站扩展")),
-        AudioRule("进站播报", true, listOf("进站音1", "进站广告", "本站", "进站音2", "进站提示", "进站音3")),
-        AudioRule("出站播报", true, listOf("出站广告", "出站音1", "下一站", "出站提示", "出站音2", "出站扩展")),
-        AudioRule("进站外音", true, listOf("进站外音1", "线路名称", "进站外音3", "终点站")),
-        AudioRule("出站外音", true, listOf("进站外音1", "进站外音2", "终点站"))
-    )
+    /** 简体 7 类的默认音源；方言/英文 14 类沿用同样的音源名（文件放 mp3f/、mp3e/），默认关闭。 */
+    private fun defaultRules(): List<AudioRule> {
+        val chinese = listOf(
+            AudioRule("起点播报", true, listOf("起点音1", "线路名称", "起点音2", "起点站", "起点音3", "终点站", "起点音4", "途径站", "起点音5", "起点音6", "下一站", "出站扩展")),
+            AudioRule("终点播报", true, listOf("进站广告", "终点音2", "终点站", "终点音4", "进站提示", "终点音5", "进站扩展")),
+            AudioRule("终点预报", true, listOf("出站广告", "终点音1", "终点音2", "出站提示", "终点站", "终点音3", "出站扩展")),
+            AudioRule("进站播报", true, listOf("进站音1", "进站广告", "本站", "进站音2", "进站提示", "进站音3")),
+            AudioRule("出站播报", true, listOf("出站广告", "出站音1", "下一站", "出站提示", "出站音2", "出站扩展")),
+            AudioRule("进站外音", true, listOf("进站外音1", "线路名称", "进站外音3", "终点站")),
+            AudioRule("出站外音", true, listOf("进站外音1", "进站外音2", "终点站"))
+        )
+        val byType = chinese.associateBy { it.type }
+        val map = chinese.associateBy { it.type }.toMutableMap()
+        val variants = listOf(
+            "起点播报" to ("方言起点" to "英文起点"),
+            "终点播报" to ("方言终点" to "英文终点"),
+            "终点预报" to ("方言终预" to "英文终预"),
+            "进站播报" to ("方言进站" to "英文进站"),
+            "出站播报" to ("方言出站" to "英文出站"),
+            "进站外音" to ("方言进外" to "英文进外"),
+            "出站外音" to ("方言出外" to "英文出外")
+        )
+        variants.forEach { (cnType, pair) ->
+            val slots = byType[cnType]?.slots.orEmpty()
+            map[pair.first] = AudioRule(pair.first, false, slots)
+            map[pair.second] = AudioRule(pair.second, false, slots)
+        }
+        return RULE_TYPES.mapNotNull { map[it] }
+    }
 }

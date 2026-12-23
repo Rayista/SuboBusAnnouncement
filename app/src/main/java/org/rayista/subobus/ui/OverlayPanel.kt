@@ -2,7 +2,8 @@ package org.rayista.subobus.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,25 +28,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.rayista.subobus.data.OverlayButton
 import org.rayista.subobus.i18n.AppStrings
 import org.rayista.subobus.vm.UiState
 
 /**
- * 悬浮窗内容：线路 + 终点、当前站/下一站。
- * 按钮顺序：报站、终止在左侧，上/下箭头在右侧；右上角是关闭。
- * 整块可以拖动（[onDrag] 把位移交给 Service 更新 WindowManager 的坐标）。
+ * 悬浮窗内容：线路 + 终点、当前站/下一站，以及按设置勾选显示的主界面按钮。
+ *
+ * 手势：单指拖动移动窗口（大小在设置里用百分比滑块调整，默认 100%）。
+ * 右上角是关闭。
  */
 @Composable
 fun OverlayPanel(
     state: UiState,
     t: AppStrings,
+    buttons: Set<String>,
     onAnnounce: () -> Unit,
     onStop: () -> Unit,
+    onRepeat: () -> Unit,
+    onSettings: () -> Unit,
+    onDirection: () -> Unit,
+    onKey: (String) -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onClose: () -> Unit,
@@ -60,11 +70,34 @@ fun OverlayPanel(
         tonalElevation = 3.dp,
         shadowElevation = 8.dp,
         modifier = Modifier
+            .graphicsLayer { alpha = state.overlayAlpha.coerceIn(0.1f, 1f) }
             .widthIn(min = 280.dp, max = 360.dp)
             .pointerInput(Unit) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    onDrag(dragAmount.x, dragAmount.y)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var dragging = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+                        if (pressed.size > 1) {
+                            // 多指触摸不拖动（保留给系统 / 未来扩展）
+                            dragging = false
+                            continue
+                        }
+                        val change = pressed[0]
+                        // 超过触摸阈值才开始拖动，避免影响按钮点击
+                        if (!dragging) {
+                            dragging = (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                        }
+                        if (dragging) {
+                            val delta: Offset = change.position - change.previousPosition
+                            if (delta != Offset.Zero) {
+                                change.consume()
+                                onDrag(delta.x, delta.y)
+                            }
+                        }
+                    }
                 }
             }
     ) {
@@ -114,55 +147,129 @@ fun OverlayPanel(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(Modifier.height(2.dp))
-
-                // 报站 / 终止 在左，▲ / ▼ 在右
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(
-                        onClick = onAnnounce,
+                // 切换上下行
+                if (OverlayButton.DIRECTION in buttons) {
+                    FilledTonalButton(
+                        onClick = onDirection,
                         contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.weight(1f).height(44.dp)
+                        modifier = Modifier.fillMaxWidth().height(38.dp)
                     ) {
                         Text(
-                            t.announce,
-                            fontSize = 15.sp,
+                            "⇅ ${state.routeMode}",
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
                     }
+                }
 
-                    Button(
-                        onClick = onStop,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = cs.errorContainer,
-                            contentColor = cs.onErrorContainer
-                        ),
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.weight(1f).height(44.dp)
+                // 主动作按钮：报站 / 终止 / 重复 / 设置，两两一行
+                val mains = listOf(OverlayButton.ANNOUNCE, OverlayButton.STOP, OverlayButton.REPEAT, OverlayButton.SETTINGS)
+                    .filter { it in buttons }
+                mains.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            t.stopPlayback,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
+                        rowItems.forEach { id ->
+                            when (id) {
+                                OverlayButton.ANNOUNCE -> Button(
+                                    onClick = onAnnounce,
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.weight(1f).height(42.dp)
+                                ) {
+                                    Text(t.announce, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+
+                                OverlayButton.STOP -> Button(
+                                    onClick = onStop,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = cs.errorContainer,
+                                        contentColor = cs.onErrorContainer
+                                    ),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.weight(1f).height(42.dp)
+                                ) {
+                                    Text(t.stopPlayback, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+
+                                else -> FilledTonalButton(
+                                    onClick = { if (id == OverlayButton.REPEAT) onRepeat() else onSettings() },
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.weight(1f).height(42.dp)
+                                ) {
+                                    Text(
+                                        if (id == OverlayButton.REPEAT) t.repeat else t.settings,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                     }
+                }
 
-                    FilledTonalButton(
-                        onClick = onPrev,
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.width(44.dp).height(44.dp)
-                    ) { Text("▲", fontSize = 14.sp) }
+                // 上一站 / 下一站
+                val navs = listOf(OverlayButton.PREV, OverlayButton.NEXT).filter { it in buttons }
+                if (navs.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        navs.forEach { id ->
+                            FilledTonalButton(
+                                onClick = { if (id == OverlayButton.PREV) onPrev() else onNext() },
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.weight(1f).height(40.dp)
+                            ) {
+                                Text(
+                                    if (id == OverlayButton.PREV) "▲" else "▼",
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
+                }
 
-                    FilledTonalButton(
-                        onClick = onNext,
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.width(44.dp).height(44.dp)
-                    ) { Text("▼", fontSize = 14.sp) }
+                // 数字键盘（服务音 0-9）
+                if (OverlayButton.KEYPAD in buttons) {
+                    val rows = listOf(
+                        listOf("1", "2", "3"),
+                        listOf("4", "5", "6"),
+                        listOf("7", "8", "9")
+                    )
+                    rows.forEach { line ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            line.forEach { key ->
+                                FilledTonalButton(
+                                    onClick = { onKey(key) },
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.weight(1f).height(36.dp)
+                                ) {
+                                    Text(key, fontSize = 15.sp)
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = { onKey("0") },
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f).height(36.dp)
+                        ) {
+                            Text("0", fontSize = 15.sp)
+                        }
+                    }
                 }
             }
 

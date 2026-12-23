@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,6 +71,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.rayista.subobus.R
+import org.rayista.subobus.data.OverlayButton
+import org.rayista.subobus.data.OVERLAY_BUTTON_IDS
+import org.rayista.subobus.data.RULE_TYPES
+import org.rayista.subobus.data.defaultRuleEnabled
 import org.rayista.subobus.i18n.AppLanguage
 import org.rayista.subobus.i18n.AppStrings
 import org.rayista.subobus.i18n.LocalStrings
@@ -101,6 +106,11 @@ private data class SettingsActions(
     val ruleFlag: (String, Boolean) -> Unit,
     val editRules: () -> Unit,
     val separateChannels: (Boolean) -> Unit,
+    val angleCheck: (Boolean) -> Unit,
+    val overspeedDuration: (Int) -> Unit,
+    val overlayScale: (Float) -> Unit,
+    val overlayAlpha: (Float) -> Unit,
+    val overlayButton: (String, Boolean) -> Unit,
     val themeMode: (String) -> Unit,
     val themePalette: (String) -> Unit,
     val overlayEnabled: (Boolean) -> Unit,
@@ -121,6 +131,8 @@ private data class SettingsLaunchers(
 @Composable
 fun SettingsScreen(
     state: UiState,
+    page: String,
+    onPageChange: (String) -> Unit,
     onBack: () -> Unit,
     onImportRoutesZip: (Uri) -> Unit,
     onImportAudioZip: (Uri) -> Unit,
@@ -144,6 +156,11 @@ fun SettingsScreen(
     onRuleFlag: (String, Boolean) -> Unit,
     onEditRules: () -> Unit,
     onSeparateChannels: (Boolean) -> Unit,
+    onAngleCheck: (Boolean) -> Unit,
+    onOverspeedDuration: (Int) -> Unit,
+    onOverlayScale: (Float) -> Unit,
+    onOverlayAlpha: (Float) -> Unit,
+    onOverlayButton: (String, Boolean) -> Unit,
     onThemeMode: (String) -> Unit,
     onThemePalette: (String) -> Unit,
     onOverlayEnabled: (Boolean) -> Unit,
@@ -156,7 +173,6 @@ fun SettingsScreen(
     val t = LocalStrings.current
     val context = LocalContext.current
 
-    var showTheme by remember { mutableStateOf(false) }
     var langDialog by remember { mutableStateOf(false) }
 
     val routesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -222,6 +238,11 @@ fun SettingsScreen(
         ruleFlag = onRuleFlag,
         editRules = onEditRules,
         separateChannels = onSeparateChannels,
+        angleCheck = onAngleCheck,
+        overspeedDuration = onOverspeedDuration,
+        overlayScale = onOverlayScale,
+        overlayAlpha = onOverlayAlpha,
+        overlayButton = onOverlayButton,
         themeMode = onThemeMode,
         themePalette = onThemePalette,
         overlayEnabled = onOverlayEnabled,
@@ -239,69 +260,94 @@ fun SettingsScreen(
         pickAll = { allPicker.launch(arrayOf("*/*")) }
     )
 
-    if (showTheme) {
-        ThemeSettingsScreen(
-            state = state,
-            onBack = { showTheme = false },
-            onMode = actions.themeMode,
-            onPalette = actions.themePalette
-        )
-        return
-    }
-
     val cs = MaterialTheme.colorScheme
 
-    Column(Modifier.fillMaxSize().background(cs.surface)) {
-        SettingsTopBar(t.settingsTitle, actions.back)
+    // 主设置页 <-> 二级页（主题 / audiolist / 悬浮窗）之间用 MD3 Expressive shared axis X 过渡；
+    // 容器自带不透明背景，避免交叉淡入淡出时露出窗口底色闪屏
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = { sharedAxisX(forward = targetState.isNotEmpty()) },
+        label = "settingsPage",
+        modifier = Modifier
+            .fillMaxSize()
+            .background(cs.surface)
+    ) { current ->
+        when (current) {
+            "theme" -> ThemeSettingsScreen(
+                state = state,
+                onBack = { onPageChange("") },
+                onMode = actions.themeMode,
+                onPalette = actions.themePalette
+            )
 
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val landscape = maxWidth > maxHeight
+            "rules" -> RulesSettingsScreen(
+                state = state,
+                actions = actions,
+                t = t,
+                onBack = { onPageChange("") }
+            )
 
-            if (landscape) {
-                // 横屏：左边设置项，右边线路选择 + 数据，减少滚动
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1.15f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        ThemeEntryGroup(state, t) { showTheme = true }
-                        GeneralGroup(state, actions, t, { langDialog = true }, ::changeOverlay)
-                        AnnounceGroup(state, actions, t)
-                        ExperimentalGroup(state, actions, t)
+            "overlay" -> OverlaySettingsScreen(
+                state = state,
+                actions = actions,
+                t = t,
+                onBack = { onPageChange("") },
+                onOverlayChange = ::changeOverlay
+            )
+
+            else -> Column(Modifier.fillMaxSize().background(cs.surface)) {
+                SettingsTopBar(t.settingsTitle, actions.back)
+
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val landscape = maxWidth > maxHeight
+
+                    if (landscape) {
+                        // 横屏：左边设置项，右边线路选择 + 数据，减少滚动
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1.15f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                ThemeEntryGroup(state, t) { onPageChange("theme") }
+                                GeneralGroup(state, actions, t, { langDialog = true }, { onPageChange("overlay") })
+                                AnnounceGroup(state, actions, t, { onPageChange("rules") })
+                                ExperimentalGroup(state, actions, t)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.85f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                RouteGroup(state, actions)
+                                DataGroup(launchers, actions, t)
+                                FeedbackText(state.feedback)
+                                Spacer(Modifier.height(24.dp))
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            Spacer(Modifier.height(4.dp))
+                            ThemeEntryGroup(state, t) { onPageChange("theme") }
+                            GeneralGroup(state, actions, t, { langDialog = true }, { onPageChange("overlay") })
+                            AnnounceGroup(state, actions, t, { onPageChange("rules") })
+                            ExperimentalGroup(state, actions, t)
+                            RouteGroup(state, actions)
+                            DataGroup(launchers, actions, t)
+                            FeedbackText(state.feedback)
+                            Spacer(Modifier.height(24.dp))
+                        }
                     }
-                    Column(
-                        modifier = Modifier
-                            .weight(0.85f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        RouteGroup(state, actions)
-                        DataGroup(launchers, actions, t)
-                        FeedbackText(state.feedback)
-                        Spacer(Modifier.height(24.dp))
-                    }
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp)
-                ) {
-                    Spacer(Modifier.height(4.dp))
-                    ThemeEntryGroup(state, t) { showTheme = true }
-                    GeneralGroup(state, actions, t, { langDialog = true }, ::changeOverlay)
-                    AnnounceGroup(state, actions, t)
-                    ExperimentalGroup(state, actions, t)
-                    RouteGroup(state, actions)
-                    DataGroup(launchers, actions, t)
-                    FeedbackText(state.feedback)
-                    Spacer(Modifier.height(24.dp))
                 }
             }
         }
@@ -367,7 +413,7 @@ private fun GeneralGroup(
     actions: SettingsActions,
     t: AppStrings,
     onOpenLanguage: () -> Unit,
-    onOverlayChange: (Boolean) -> Unit
+    onOpenOverlay: () -> Unit
 ) {
     SettingsGroup(title = t.general) {
         var index = 0
@@ -410,15 +456,11 @@ private fun GeneralGroup(
         SettingsItem(
             index = index++, total = total,
             iconPainter = painterResource(R.drawable.ic_mode_sync),
-            title = t.overlayToggle,
+            title = t.overlayPageTitle,
+            subtitle = if (state.overlayEnabled) t.overlayRunning else null,
             note = t.overlayHint,
-            onClick = { onOverlayChange(!state.overlayEnabled) }
-        ) {
-            Switch(
-                checked = state.overlayEnabled,
-                onCheckedChange = onOverlayChange
-            )
-        }
+            onClick = onOpenOverlay
+        ) { Chevron() }
         SettingsItem(
             index = index++, total = total,
             icon = Icons.Default.Settings,
@@ -430,15 +472,19 @@ private fun GeneralGroup(
 }
 
 @Composable
-private fun AnnounceGroup(state: UiState, actions: SettingsActions, t: AppStrings) {
+private fun AnnounceGroup(
+    state: UiState,
+    actions: SettingsActions,
+    t: AppStrings,
+    onOpenRules: () -> Unit
+) {
     SettingsGroup(title = t.announceSettings) {
         var total = 2
         if (state.limitOverride) total++
-        if (state.overspeedEnabled) total += 2
+        if (state.overspeedEnabled) total += 3
         total++
         if (state.sensitivityOverride) total += 3
         total++
-        if (state.ruleOverride) total += 8
 
         var index = 0
         SettingsItem(
@@ -468,6 +514,9 @@ private fun AnnounceGroup(state: UiState, actions: SettingsActions, t: AppString
             SettingsItem(index = index++, total = total, title = t.overspeedInterval) {
                 NumberTrailing(state.overspeedInterval, t.secondUnit, actions.overspeedInterval)
             }
+            SettingsItem(index = index++, total = total, title = t.overspeedDuration) {
+                NumberTrailing(state.overspeedDuration, t.secondUnit, actions.overspeedDuration)
+            }
         }
         SettingsItem(
             index = index++, total = total,
@@ -492,40 +541,11 @@ private fun AnnounceGroup(state: UiState, actions: SettingsActions, t: AppString
         }
         SettingsItem(
             index = index++, total = total,
+            icon = Icons.Default.List,
             title = t.rulesOverride,
             note = t.rulesHint,
-            onClick = { actions.ruleOverride(!state.ruleOverride) }
-        ) {
-            Switch(checked = state.ruleOverride, onCheckedChange = actions.ruleOverride)
-        }
-        if (state.ruleOverride) {
-            listOf(
-                t.ruleStart to ("起点播报" to state.ruleStart),
-                t.ruleEnd to ("终点播报" to state.ruleEnd),
-                t.ruleEndForecast to ("终点预报" to state.ruleEndForecast),
-                t.ruleArrival to ("进站播报" to state.ruleArrival),
-                t.ruleDeparture to ("出站播报" to state.ruleDeparture),
-                t.ruleArrivalExternal to ("进站外音" to state.ruleArrivalExternal),
-                t.ruleDepartureExternal to ("出站外音" to state.ruleDepartureExternal)
-            ).forEach { (label, pair) ->
-                SettingsItem(
-                    index = index++, total = total,
-                    title = label,
-                    compact = true,
-                    onClick = { actions.ruleFlag(pair.first, !pair.second) }
-                ) {
-                    Checkbox(
-                        checked = pair.second,
-                        onCheckedChange = { actions.ruleFlag(pair.first, it) }
-                    )
-                }
-            }
-            SettingsItem(
-                index = index++, total = total,
-                title = t.editRules,
-                onClick = actions.editRules
-            ) { Chevron() }
-        }
+            onClick = onOpenRules
+        ) { Chevron() }
     }
 }
 
@@ -533,7 +553,7 @@ private fun AnnounceGroup(state: UiState, actions: SettingsActions, t: AppString
 private fun ExperimentalGroup(state: UiState, actions: SettingsActions, t: AppStrings) {
     SettingsGroup(title = t.experimental) {
         SettingsItem(
-            index = 0, total = 2,
+            index = 0, total = 3,
             icon = Icons.Default.Build,
             title = t.separateChannels,
             note = t.separateChannelsHint,
@@ -545,7 +565,19 @@ private fun ExperimentalGroup(state: UiState, actions: SettingsActions, t: AppSt
             )
         }
         SettingsItem(
-            index = 1, total = 2,
+            index = 1, total = 3,
+            icon = Icons.Default.Build,
+            title = t.angleCheck,
+            note = t.angleCheckHint,
+            onClick = { actions.angleCheck(!state.angleCheck) }
+        ) {
+            Switch(
+                checked = state.angleCheck,
+                onCheckedChange = actions.angleCheck
+            )
+        }
+        SettingsItem(
+            index = 2, total = 3,
             icon = Icons.Default.Build,
             title = t.doubleTap,
             note = t.doubleTapHint,
@@ -722,6 +754,156 @@ private fun RouteSearch(state: UiState, onSelect: (String) -> Unit, modifier: Mo
             }
         }
     }
+}
+
+/* ---------------- 覆写 audiolist.csv 二级页 ---------------- */
+
+@Composable
+private fun RulesSettingsScreen(
+    state: UiState,
+    actions: SettingsActions,
+    t: AppStrings,
+    onBack: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().background(cs.surface)) {
+        SettingsTopBar(t.rulesOverride, onBack)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+        ) {
+            Spacer(Modifier.height(4.dp))
+            SettingsGroup(title = t.announceSettings) {
+                SettingsItem(
+                    index = 0,
+                    total = 1,
+                    title = t.rulesOverride,
+                    note = t.rulesHint,
+                    onClick = { actions.ruleOverride(!state.ruleOverride) }
+                ) {
+                    Switch(checked = state.ruleOverride, onCheckedChange = actions.ruleOverride)
+                }
+            }
+            if (state.ruleOverride) {
+                SettingsGroup(title = t.rulesTitle) {
+                    RULE_TYPES.forEachIndexed { idx, type ->
+                        val checked = state.ruleFlags[type] ?: defaultRuleEnabled(type)
+                        SettingsItem(
+                            index = idx,
+                            total = RULE_TYPES.size,
+                            title = t.ruleLabel(type),
+                            compact = true,
+                            onClick = { actions.ruleFlag(type, !checked) }
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { actions.ruleFlag(type, it) }
+                            )
+                        }
+                    }
+                }
+            }
+            SettingsGroup(title = null) {
+                SettingsItem(
+                    index = 0,
+                    total = 1,
+                    title = t.editRules,
+                    onClick = actions.editRules
+                ) { Chevron() }
+                Spacer(Modifier.height(6.dp))
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/* ---------------- 悬浮窗二级页 ---------------- */
+
+@Composable
+private fun OverlaySettingsScreen(
+    state: UiState,
+    actions: SettingsActions,
+    t: AppStrings,
+    onBack: () -> Unit,
+    onOverlayChange: (Boolean) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().background(cs.surface)) {
+        SettingsTopBar(t.overlayPageTitle, onBack)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+        ) {
+            Spacer(Modifier.height(4.dp))
+            SettingsGroup(title = t.overlayPageTitle) {
+                SettingsItem(
+                    index = 0,
+                    total = 1,
+                    iconPainter = painterResource(R.drawable.ic_mode_sync),
+                    title = t.overlayToggle,
+                    note = t.overlayHint,
+                    onClick = { onOverlayChange(!state.overlayEnabled) }
+                ) {
+                    Switch(
+                        checked = state.overlayEnabled,
+                        onCheckedChange = onOverlayChange
+                    )
+                }
+            }
+            PercentSliderCard(
+                title = t.overlayScaleTitle,
+                value = state.overlayScale,
+                onChange = actions.overlayScale,
+                resetLabel = t.overlayScaleReset,
+                hapticEnabled = state.hapticEnabled,
+                modifier = Modifier.padding(bottom = 16.dp)
+            )
+            PercentSliderCard(
+                title = t.overlayAlphaTitle,
+                value = state.overlayAlpha,
+                onChange = actions.overlayAlpha,
+                resetLabel = t.overlayScaleReset,
+                hapticEnabled = state.hapticEnabled,
+                minValue = 0.10f,
+                maxValue = 1.00f,
+                modifier = Modifier.padding(bottom = 20.dp)
+            )
+            SettingsGroup(title = t.overlayButtonsTitle) {
+                OVERLAY_BUTTON_IDS.forEachIndexed { idx, id ->
+                    val checked = id in state.overlayButtons
+                    SettingsItem(
+                        index = idx,
+                        total = OVERLAY_BUTTON_IDS.size,
+                        title = overlayButtonLabel(id, t),
+                        compact = true,
+                        onClick = { actions.overlayButton(id, !checked) }
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { actions.overlayButton(id, it) }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+private fun overlayButtonLabel(id: String, t: AppStrings): String = when (id) {
+    OverlayButton.ANNOUNCE -> t.announce
+    OverlayButton.STOP -> t.stopPlayback
+    OverlayButton.REPEAT -> t.repeat
+    OverlayButton.SETTINGS -> t.settings
+    OverlayButton.DIRECTION -> t.directionSwitch
+    OverlayButton.KEYPAD -> t.keypad
+    OverlayButton.PREV -> t.prevStation
+    OverlayButton.NEXT -> t.nextStation
+    else -> id
 }
 
 /* ---------------- 主题二级页 ---------------- */

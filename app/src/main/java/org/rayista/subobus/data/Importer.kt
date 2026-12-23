@@ -76,8 +76,9 @@ class Importer(private val context: Context, private val data: DataStore) {
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if (!entry.isDirectory) {
-                    // 只取文件名，忽略目录结构
-                    val name = entry.name.replace('\\', '/').substringAfterLast('/')
+                    // 只取文件名，忽略目录结构；但 mp3f/、mp3e/ 两个子目录要保留（方言/英文语音）
+                    val entryPath = entry.name.replace('\\', '/')
+                    val name = entryPath.substringAfterLast('/')
                     val bytes = zip.readBytes()
                     val lower = name.lowercase()
 
@@ -93,7 +94,7 @@ class Importer(private val context: Context, private val data: DataStore) {
 
                         lower.endsWith(".mp3") -> {
                             if (wantAudio) {
-                                saveAudio(name, bytes)
+                                saveAudio(name, bytes, audioFolderOf(entryPath))
                                 mp3Count++
                             } else {
                                 ignored++
@@ -237,10 +238,21 @@ class Importer(private val context: Context, private val data: DataStore) {
         return true
     }
 
-    private fun saveAudio(fileName: String, bytes: ByteArray) {
+    /** 压缩包里放在 mp3f/ 或 mp3e/ 下的音频分别进方言/英文目录，其余一律进 mp3/。 */
+    private fun audioFolderOf(entryPath: String): String {
+        val lower = entryPath.lowercase()
+        return when {
+            lower.contains("/mp3f/") || lower.startsWith("mp3f/") -> "mp3f"
+            lower.contains("/mp3e/") || lower.startsWith("mp3e/") -> "mp3e"
+            else -> ""
+        }
+    }
+
+    private fun saveAudio(fileName: String, bytes: ByteArray, folder: String = "") {
         val safe = fileName.replace('/', '_').replace("..", "_")
         val normalized = safe.substringBeforeLast('.') + ".mp3"
-        data.writeBinary("mp3/$normalized", bytes)
+        val path = if (folder.isBlank()) "mp3/$normalized" else "$folder/$normalized"
+        data.writeBinary(path, bytes)
     }
 
     /** 11S.csv / 11s.CSV / 通勤1号S.csv → 11 / 11 / 通勤1号；audiolist.csv 不算线路。 */

@@ -19,6 +19,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -181,19 +183,38 @@ class OverlayAnnouncementService :
         val state = vm.uiState
         val t = stringsFor(state.language)
         val dark = isDarkTheme(state.themeMode, isSystemInDarkTheme())
+        // 悬浮窗大小：把整个内容按比例缩放（dp / sp 一起变），布局尺寸也跟着变
+        val base = LocalDensity.current
+        val scaled = Density(base.density * state.overlayScale, base.fontScale)
         SuboTheme(paletteId = state.themePaletteId, dark = dark) {
-            CompositionLocalProvider(LocalStrings provides t) {
+            CompositionLocalProvider(LocalStrings provides t, LocalDensity provides scaled) {
                 OverlayPanel(
                     state = state,
                     t = t,
+                    buttons = state.overlayButtons,
                     onAnnounce = { vm.announce() },
                     onStop = { vm.stop() },
+                    onRepeat = { vm.repeat() },
+                    onSettings = { openApp() },
+                    onDirection = { vm.toggleDirection() },
+                    onKey = { vm.pressKey(it) },
                     onPrev = { vm.moveStation(-1) },
                     onNext = { vm.moveStation(1) },
                     onClose = { stopSelf() },
                     onDrag = { dx, dy -> moveWindow(dx, dy) }
                 )
             }
+        }
+    }
+
+    /** 悬浮窗上的「设置」按钮：把 App 拉回前台（回到前台后悬浮窗会自动收起）。 */
+    private fun openApp() {
+        try {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            )
+        } catch (_: Exception) {
         }
     }
 

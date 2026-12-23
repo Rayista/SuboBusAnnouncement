@@ -75,6 +75,7 @@ data class AppStrings(
     val overspeed: String,
     val overspeedRepeat: String,
     val overspeedInterval: String,
+    val overspeedDuration: String,
     val timesUnit: String,
     val secondUnit: String,
     val backgroundRun: String,
@@ -92,6 +93,20 @@ data class AppStrings(
     val ruleDeparture: String,
     val ruleArrivalExternal: String,
     val ruleDepartureExternal: String,
+    val ruleDialectStart: String,
+    val ruleDialectEndForecast: String,
+    val ruleDialectEnd: String,
+    val ruleDialectArrival: String,
+    val ruleDialectDeparture: String,
+    val ruleDialectArrivalExternal: String,
+    val ruleDialectDepartureExternal: String,
+    val ruleEnglishStart: String,
+    val ruleEnglishEndForecast: String,
+    val ruleEnglishEnd: String,
+    val ruleEnglishArrival: String,
+    val ruleEnglishDeparture: String,
+    val ruleEnglishArrivalExternal: String,
+    val ruleEnglishDepartureExternal: String,
     val rulesHint: String,
     val editRules: String,
     val rulesEditorTitle: String,
@@ -103,6 +118,8 @@ data class AppStrings(
     val separateChannelsHint: String,
     val doubleTap: String,
     val doubleTapHint: String,
+    val angleCheck: String,
+    val angleCheckHint: String,
     val routeTitle: String,
     val routeSearchLabel: String,
     val routePlaceholder: String,
@@ -211,6 +228,15 @@ data class AppStrings(
     val overlayRunning: String,
     val overlayToggle: String,
     val overlayHint: String,
+    val overlayPageTitle: String,
+    val overlayScaleTitle: String,
+    val overlayAlphaTitle: String,
+    val overlayScaleReset: String,
+    val overlayButtonsTitle: String,
+    val directionSwitch: String,
+    val prevStation: String,
+    val nextStation: String,
+    val autoSwitched: String,
     val modeLight: String,
     val modeDark: String,
     val modeSystem: String,
@@ -360,6 +386,32 @@ data class AppStrings(
         AppLanguage.EN -> "Limit: $limit km/h"
     }
 
+    /** 21 类 audiolist 规则的中文键 → 当前语言显示名。 */
+    fun ruleLabel(type: String): String = when (type) {
+        "起点播报" -> ruleStart
+        "终点播报" -> ruleEnd
+        "终点预报" -> ruleEndForecast
+        "进站播报" -> ruleArrival
+        "出站播报" -> ruleDeparture
+        "进站外音" -> ruleArrivalExternal
+        "出站外音" -> ruleDepartureExternal
+        "方言起点" -> ruleDialectStart
+        "方言终预" -> ruleDialectEndForecast
+        "方言终点" -> ruleDialectEnd
+        "方言进站" -> ruleDialectArrival
+        "方言出站" -> ruleDialectDeparture
+        "方言进外" -> ruleDialectArrivalExternal
+        "方言出外" -> ruleDialectDepartureExternal
+        "英文起点" -> ruleEnglishStart
+        "英文终预" -> ruleEnglishEndForecast
+        "英文终点" -> ruleEnglishEnd
+        "英文进站" -> ruleEnglishArrival
+        "英文出站" -> ruleEnglishDeparture
+        "英文进外" -> ruleEnglishArrivalExternal
+        "英文出外" -> ruleEnglishDepartureExternal
+        else -> type
+    }
+
     fun stepType(canonical: String): String = when (canonical) {
         "起点播报" -> ruleStart
         "终点播报" -> ruleEnd
@@ -428,13 +480,20 @@ val ZhCnStrings = AppStrings(
     announceSettings = "报站功能设置", limitTitle = "限速设置",
     limitOverride = "覆写限速设定", manualLimit = "手动限速", overspeed = "超速提醒",
     overspeedRepeat = "超速提醒播报次数", overspeedInterval = "超速提醒间隔时间",
+    overspeedDuration = "持续超速时长",
     timesUnit = "次", secondUnit = "秒", backgroundRun = "开启后台运行",
     sensitivityTitle = "进出站灵敏度", sensitivityOverride = "覆写进出站灵敏度设定",
     arrivalSensitivity = "进站灵敏度", overlapSensitivity = "重合灵敏度", departureSensitivity = "出站灵敏度",
-    rulesTitle = "覆写 audiolist.csv", rulesOverride = "是否覆写 audiolist.csv",
+    rulesTitle = "覆写 audiolist.csv", rulesOverride = "覆写 audiolist.csv",
     ruleStart = "起点播报", ruleEnd = "终点播报", ruleEndForecast = "终点预报",
     ruleArrival = "进站播报", ruleDeparture = "出站播报",
     ruleArrivalExternal = "进站外音", ruleDepartureExternal = "出站外音",
+    ruleDialectStart = "方言起点", ruleDialectEndForecast = "方言终预", ruleDialectEnd = "方言终点",
+    ruleDialectArrival = "方言进站", ruleDialectDeparture = "方言出站",
+    ruleDialectArrivalExternal = "方言进外", ruleDialectDepartureExternal = "方言出外",
+    ruleEnglishStart = "英文起点", ruleEnglishEndForecast = "英文终预", ruleEnglishEnd = "英文终点",
+    ruleEnglishArrival = "英文进站", ruleEnglishDeparture = "英文出站",
+    ruleEnglishArrivalExternal = "英文进外", ruleEnglishDepartureExternal = "英文出外",
     rulesHint = "勾选＝播报，不勾选＝不播。关闭本项开关时，完全按 audiolist.csv 的“是否播报”。",
     editRules = "编辑 audiolist.csv", rulesEditorTitle = "编辑 audiolist.csv",
     rulesEditorHint = "每行一条规则：播报类型,是否播报(是/否),音源1,音源2…\n音源填 mp3 文件名（不含扩展名），也可以填 CSV 列名（如 站名、线路名称）。",
@@ -444,6 +503,8 @@ val ZhCnStrings = AppStrings(
     separateChannelsHint = "勾选后：进站外音、出站外音仅左声道；起点播报、终点播报、终点预报、进站播报、出站播报仅右声道。",
     doubleTap = "双击覆写站点位置",
     doubleTapHint = "勾选后，在主页面双击“当前站”，会用手机当前位置覆写线路 CSV 里该站的经纬度。",
+    angleCheck = "角度校验",
+    angleCheckHint = "按线路 CSV 的“角度”列判断方向：车头与站点角度相差超过 45° 不播报；发现上下行设反了会自动切到正确方向。",
     routeTitle = "选择线路", routeSearchLabel = "线路（可输入搜索）", routePlaceholder = "输入线路号",
     noRoutes = "暂无线路数据，请先导入或新增", noMatch = "无匹配线路", currentMark = "（当前）",
     newRoute = "新增线路", editRoute = "编辑线路",
@@ -484,6 +545,15 @@ val ZhCnStrings = AppStrings(
     readDenied = "无法读取所选文件，请重新选择（部分车机请从“文件”应用而不是“最近”中打开）",
     overlayChannel = "悬浮窗", overlayRunning = "悬浮窗已开启",
     overlayToggle = "后台显示悬浮窗", overlayHint = "App 切到后台时，在其它应用上层显示报站控件",
+    overlayPageTitle = "悬浮窗",
+    overlayScaleTitle = "悬浮窗大小",
+    overlayAlphaTitle = "悬浮窗透明度",
+    overlayScaleReset = "重置为 100%",
+    overlayButtonsTitle = "悬浮窗显示的按钮",
+    directionSwitch = "切换上下行",
+    prevStation = "▲ 上一站",
+    nextStation = "▼ 下一站",
+    autoSwitched = "已根据角度自动切换上下行",
     modeLight = "亮色", modeDark = "暗色", modeSystem = "跟随系统",
     themeLightGroup = "亮色配色", themeDarkGroup = "暗色配色",
     notifChannel = "报站运行状态", notifNoRoute = "未选择线路，请先导入或新增"
@@ -509,13 +579,20 @@ val ZhTwStrings = AppStrings(
     announceSettings = "報站功能設定", limitTitle = "限速設定",
     limitOverride = "覆寫限速設定", manualLimit = "手動限速", overspeed = "超速提醒",
     overspeedRepeat = "超速提醒播放次數", overspeedInterval = "超速提醒間隔時間",
+    overspeedDuration = "持續超速時長",
     timesUnit = "次", secondUnit = "秒", backgroundRun = "開啟背景執行",
     sensitivityTitle = "進出站靈敏度", sensitivityOverride = "覆寫進出站靈敏度設定",
     arrivalSensitivity = "進站靈敏度", overlapSensitivity = "重合靈敏度", departureSensitivity = "出站靈敏度",
-    rulesTitle = "覆寫 audiolist.csv", rulesOverride = "是否覆寫 audiolist.csv",
+    rulesTitle = "覆寫 audiolist.csv", rulesOverride = "覆寫 audiolist.csv",
     ruleStart = "起點播報", ruleEnd = "終點播報", ruleEndForecast = "終點預報",
     ruleArrival = "進站播報", ruleDeparture = "出站播報",
     ruleArrivalExternal = "進站外音", ruleDepartureExternal = "出站外音",
+    ruleDialectStart = "方言起點", ruleDialectEndForecast = "方言終預", ruleDialectEnd = "方言終點",
+    ruleDialectArrival = "方言進站", ruleDialectDeparture = "方言出站",
+    ruleDialectArrivalExternal = "方言進外", ruleDialectDepartureExternal = "方言出外",
+    ruleEnglishStart = "英文起點", ruleEnglishEndForecast = "英文終預", ruleEnglishEnd = "英文終點",
+    ruleEnglishArrival = "英文進站", ruleEnglishDeparture = "英文出站",
+    ruleEnglishArrivalExternal = "英文進外", ruleEnglishDepartureExternal = "英文出外",
     rulesHint = "勾選＝播放，不勾選＝不播。關閉本項開關時，完全依 audiolist.csv 的「是否播報」。",
     editRules = "編輯 audiolist.csv", rulesEditorTitle = "編輯 audiolist.csv",
     rulesEditorHint = "每行一條規則：播報類型,是否播報(是/否),音源1,音源2…\n音源填 mp3 檔名（不含副檔名），也可以填 CSV 欄位名（如 站名、路線名稱）。",
@@ -525,6 +602,8 @@ val ZhTwStrings = AppStrings(
     separateChannelsHint = "勾選後：進站外音、出站外音僅左聲道；起點播報、終點播報、終點預報、進站播報、出站播報僅右聲道。",
     doubleTap = "雙擊覆寫站點位置",
     doubleTapHint = "勾選後，在主畫面雙擊「目前站」，會以手機目前位置覆寫路線 CSV 中該站的經緯度。",
+    angleCheck = "角度校驗",
+    angleCheckHint = "依路線 CSV 的「角度」欄判斷方向：車頭與站點角度相差超過 45° 不播報；發現上下行設反會自動切到正確方向。",
     routeTitle = "選擇路線", routeSearchLabel = "路線（可輸入搜尋）", routePlaceholder = "輸入路線名稱",
     noRoutes = "尚無路線資料，請先匯入或新增", noMatch = "沒有符合的路線", currentMark = "（目前）",
     newRoute = "新增路線", editRoute = "編輯路線",
@@ -565,6 +644,15 @@ val ZhTwStrings = AppStrings(
     readDenied = "無法讀取所選檔案，請重新選擇（部分車機請從「檔案」應用程式而非「最近」中開啟）",
     overlayChannel = "懸浮視窗", overlayRunning = "懸浮視窗已開啟",
     overlayToggle = "背景顯示懸浮視窗", overlayHint = "App 切到背景時，在其他應用程式上層顯示報站控制項",
+    overlayPageTitle = "懸浮視窗",
+    overlayScaleTitle = "懸浮視窗大小",
+    overlayAlphaTitle = "懸浮視窗透明度",
+    overlayScaleReset = "重設為 100%",
+    overlayButtonsTitle = "懸浮視窗顯示的按鈕",
+    directionSwitch = "切換上下行",
+    prevStation = "▲ 上一站",
+    nextStation = "▼ 下一站",
+    autoSwitched = "已依角度自動切換上下行",
     modeLight = "亮色", modeDark = "暗色", modeSystem = "跟隨系統",
     themeLightGroup = "亮色配色", themeDarkGroup = "暗色配色",
     notifChannel = "報站執行狀態", notifNoRoute = "尚未選擇路線，請先匯入或新增"
@@ -590,6 +678,7 @@ val EnStrings = AppStrings(
     announceSettings = "Announcement", limitTitle = "Speed limit",
     limitOverride = "Override speed limit", manualLimit = "Manual limit", overspeed = "Overspeed alert",
     overspeedRepeat = "Overspeed repeat count", overspeedInterval = "Overspeed interval",
+    overspeedDuration = "Overspeed duration",
     timesUnit = "times", secondUnit = "s", backgroundRun = "Run in background",
     sensitivityTitle = "Sensitivity", sensitivityOverride = "Override arrival/departure sensitivity",
     arrivalSensitivity = "Arrival", overlapSensitivity = "Overlap", departureSensitivity = "Departure",
@@ -597,6 +686,12 @@ val EnStrings = AppStrings(
     ruleStart = "Start", ruleEnd = "End", ruleEndForecast = "End forecast",
     ruleArrival = "Arrival", ruleDeparture = "Departure",
     ruleArrivalExternal = "Arrival ext.", ruleDepartureExternal = "Departure ext.",
+    ruleDialectStart = "Dialect start", ruleDialectEndForecast = "Dialect end forecast", ruleDialectEnd = "Dialect end",
+    ruleDialectArrival = "Dialect arrival", ruleDialectDeparture = "Dialect departure",
+    ruleDialectArrivalExternal = "Dialect arrival ext.", ruleDialectDepartureExternal = "Dialect departure ext.",
+    ruleEnglishStart = "English start", ruleEnglishEndForecast = "English end forecast", ruleEnglishEnd = "English end",
+    ruleEnglishArrival = "English arrival", ruleEnglishDeparture = "English departure",
+    ruleEnglishArrivalExternal = "English arrival ext.", ruleEnglishDepartureExternal = "English departure ext.",
     rulesHint = "Checked = play, unchecked = mute. When this switch is off, audiolist.csv is used as-is.",
     editRules = "Edit audiolist.csv", rulesEditorTitle = "Edit audiolist.csv",
     rulesEditorHint = "One rule per line: type,enabled(yes/no),source1,source2…\nA source is an mp3 name (without extension) or a CSV column name such as stop name.",
@@ -606,6 +701,8 @@ val EnStrings = AppStrings(
     separateChannelsHint = "External audio plays on the left channel only; main announcements play on the right channel only.",
     doubleTap = "Double-tap to set stop location",
     doubleTapHint = "When enabled, double-tap the current stop to write the phone's location into the route CSV.",
+    angleCheck = "Heading check",
+    angleCheckHint = "Uses the heading column in the route CSV: stops more than 45° off the vehicle heading are skipped, and up/down is switched automatically when reversed.",
     routeTitle = "Route", routeSearchLabel = "Search route", routePlaceholder = "Route name",
     noRoutes = "No route data. Import or create one first.", noMatch = "No match", currentMark = " (current)",
     newRoute = "New route", editRoute = "Edit route",
@@ -646,6 +743,15 @@ val EnStrings = AppStrings(
     readDenied = "Cannot read the selected file. Please pick it again (on some head units, open it from Files rather than Recent).",
     overlayChannel = "Floating window", overlayRunning = "Floating window enabled",
     overlayToggle = "Floating window in background", overlayHint = "Show announcement controls over other apps when this app is in the background",
+    overlayPageTitle = "Floating window",
+    overlayScaleTitle = "Overlay size",
+    overlayAlphaTitle = "Overlay opacity",
+    overlayScaleReset = "Reset to 100%",
+    overlayButtonsTitle = "Buttons shown on the overlay",
+    directionSwitch = "Switch direction",
+    prevStation = "▲ Prev stop",
+    nextStation = "▼ Next stop",
+    autoSwitched = "Direction switched by heading",
     modeLight = "Light", modeDark = "Dark", modeSystem = "System",
     themeLightGroup = "Light palettes", themeDarkGroup = "Dark palettes",
     notifChannel = "Announcement service", notifNoRoute = "No route selected"
