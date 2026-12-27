@@ -80,6 +80,16 @@ class RouteEditorViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(up = !state.up)
     }
 
+    /**
+     * 该站点的报站语音文件是否存在（与播放时的查找规则一致：先 bus/<线路>/，再 mp3/，
+     * 带 E 后缀还会查 mp3e/）。用于线路编辑器里把不存在的语音标红。
+     */
+    fun voiceExists(voice: String): Boolean {
+        val v = voice.trim()
+        if (v.isEmpty()) return false
+        return data.audioFile(v, "", state.route) != null
+    }
+
     fun renameRoute(newName: String) {
         val name = newName.trim()
         if (name.isBlank()) {

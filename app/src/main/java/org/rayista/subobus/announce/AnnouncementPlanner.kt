@@ -62,7 +62,7 @@ class AnnouncementPlanner(private val data: DataStore) {
 
         fun cuesOf(type: String, stopIndex: Int): List<AudioCue> =
             slotsOf(type, stopIndex)
-                .mapNotNull { data.audioFile(it, ruleVariant(type)) }
+                .mapNotNull { data.audioFile(it, ruleVariant(type), route) }
                 .map { AudioCue(it, channelFor(type, separateChannels)) }
 
         /** 一类播报的语音：普通话 → 方言 → 英文（后两类默认关闭，开了才播）。 */

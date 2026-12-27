@@ -254,6 +254,7 @@ fun RouteEditorScreen(
                     StationRow(
                         index = index,
                         stop = stop,
+                        voiceExists = { voice -> vm.voiceExists(voice) },
                         isDragging = draggingUid == stop.uid,
                         dragOffsetY = if (draggingUid == stop.uid) dragOffsetY else 0f,
                         onClick = { editing = EditTarget(index, false, stop) },
@@ -456,6 +457,7 @@ private fun HintStrip(count: Int) {
 private fun StationRow(
     index: Int,
     stop: EditableStop,
+    voiceExists: (String) -> Boolean,
     isDragging: Boolean,
     dragOffsetY: Float,
     onClick: () -> Unit,
@@ -579,11 +581,26 @@ private fun StationRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val voiceLabel = stop.voice.ifBlank { t.noVoice }
+                val voiceMissing = stop.voice.isBlank() || !voiceExists(stop.voice)
                 Text(
-                    text = buildString {
-                        append(stop.voice.ifBlank { t.noVoice })
-                        if (stop.big.isNotBlank()) append(" · ").append(typeLabel(stop.big, t))
-                        if (stop.limit.isNotBlank()) append(" · ").append(t.limitShort).append(" ").append(stop.limit)
+                    text = buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                color = if (voiceMissing) cs.error else cs.onSurfaceVariant,
+                                fontWeight = if (voiceMissing) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        ) { append(voiceLabel) }
+                        if (stop.big.isNotBlank()) {
+                            append(" · ")
+                            append(typeLabel(stop.big, t))
+                        }
+                        if (stop.limit.isNotBlank()) {
+                            append(" · ")
+                            append(t.limitShort)
+                            append(" ")
+                            append(stop.limit)
+                        }
                     },
                     color = cs.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,

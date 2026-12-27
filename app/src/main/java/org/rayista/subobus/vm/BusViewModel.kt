@@ -44,6 +44,7 @@ import org.rayista.subobus.data.defaultRuleEnabled
 import org.rayista.subobus.data.ZipScope
 import org.rayista.subobus.data.DataStore
 import org.rayista.subobus.data.Importer
+import org.rayista.subobus.data.LastPositionStore
 import org.rayista.subobus.data.Stop
 import org.rayista.subobus.i18n.AppStrings
 import org.rayista.subobus.i18n.stringsFor
@@ -170,6 +171,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private val data = DataStore(appContext)
+    private val positionStore = LastPositionStore(appContext)
     private val importer = Importer(appContext, data)
     private val planner = AnnouncementPlanner(data)
     private val player = AudioPlayer { settings.loudnessNormalization }
@@ -235,6 +237,13 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 distanceMeters(uiState.currentLat, uiState.currentLon, point.first, point.second)
             } else 0
         )
+        // 任何原因导致“当前站”变化都顺手记下，进程被杀后下次也能恢复到这一站
+        rememberPosition(index)
+    }
+
+    private fun rememberPosition(station: Int) {
+        val route = uiState.route
+        if (route.isNotBlank()) positionStore.save(route, uiState.up, station)
     }
 
     init {
@@ -254,7 +263,17 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     else -> strings.ready
                 }
             )
-            if (first.isNotEmpty()) reloadRoute(first, true)
+            // 恢复上次退出时的线路 / 方向 / 站点；线路已不存在时才回退到第一条
+            val saved = positionStore.load()
+            val target = if (saved != null && saved.route in routes) saved.route else first
+            if (target.isNotEmpty()) {
+                val sameAsSaved = saved != null && saved.route == target
+                reloadRoute(
+                    route = target,
+                    up = if (sameAsSaved) saved!!.up else true,
+                    initialStation = if (sameAsSaved) saved!!.station else 0
+                )
+            }
             startOverspeedMonitor()
         }
     }
@@ -291,7 +310,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         lastPlayedCursor = null
     }
 
-    private fun reloadRoute(route: String, up: Boolean) {
+    private fun reloadRoute(route: String, up: Boolean, initialStation: Int = 0) {
         if (route.isBlank()) {
             stops = emptyList()
             steps = emptyList()
@@ -327,8 +346,9 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         steps = planner.build(route, stops, effectiveRules(), settings.separateChannels)
         // 换线/换方向后，进站、出站和“重合”状态全部重新开始
         autoEngine.reset(stops)
-        cursor = 0
-        selectedIndex = 0
+        val restored = initialStation.coerceIn(0, stops.lastIndex.coerceAtLeast(0))
+        cursor = stepCursorForStation(restored)
+        selectedIndex = restored
         lastPlayedCursor = null
         lastStep = null
 
@@ -339,7 +359,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             else -> strings.oneWay
         }
 
-        applyStation(0)
+        // 先把线路/方向写入状态，再刷新站点显示，这样 rememberPosition 记下的是新线路
         uiState = uiState.copy(
             route = route,
             up = actualUp,
@@ -349,6 +369,18 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             endName = stops.lastOrNull()?.name ?: "",
             playing = false
         )
+        applyStation(restored)
+    }
+
+    /** 某个站点对应的主播报步骤下标（起点用起点播报、终点用终点播报、其余用进站播报）。 */
+    private fun stepCursorForStation(index: Int): Int {
+        if (steps.isEmpty()) return 0
+        val type = when {
+            index == 0 -> "起点播报"
+            index == stops.lastIndex && steps.none { it.stopIndex == index && it.type == "进站播报" } -> "终点播报"
+            else -> "进站播报"
+        }
+        return steps.indexOfFirst { it.stopIndex == index && it.type == type }.takeIf { it >= 0 } ?: 0
     }
 
     private fun routeDisplay(route: String): String =
@@ -718,16 +750,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         val stop = stops[next]
 
         // 该站对应的主播报：起点用起点播报，中间站用进站播报，终点用终点播报
-        val type = when {
-            next == 0 -> "起点播报"
-            next == stops.lastIndex && steps.none { it.stopIndex == next && it.type == "进站播报" } -> "终点播报"
-            else -> "进站播报"
-        }
-        val target = steps.indexOfFirst { it.stopIndex == next && it.type == type }
-        if (target >= 0) {
-            cursor = target
-            lastPlayedCursor = null
-        }
+        cursor = stepCursorForStation(next)
+        lastPlayedCursor = null
 
         applyStation(next)
         uiState = uiState.copy(feedback = strings.selectedStation(stop.name))

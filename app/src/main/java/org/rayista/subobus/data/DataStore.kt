@@ -19,22 +19,24 @@ import java.util.zip.ZipOutputStream
  */
 class DataStore(private val context: Context) {
 
-    val busDir: File get() = File(context.filesDir, "bus")
-    val mp3Dir: File get() = File(context.filesDir, "mp3")
+    private val filesRoot: File = context.filesDir
+    val busDir: File = File(filesRoot, "bus")
+    val mp3Dir: File = File(filesRoot, "mp3")
     /** 方言语音目录（与厂家 mp3f 对应） */
-    val mp3fDir: File get() = File(context.filesDir, "mp3f")
+    val mp3fDir: File = File(filesRoot, "mp3f")
     /** 英文语音目录（与厂家 mp3e 对应） */
-    val mp3eDir: File get() = File(context.filesDir, "mp3e")
-    val systemDir: File get() = File(context.filesDir, "system")
+    val mp3eDir: File = File(filesRoot, "mp3e")
+    val systemDir: File = File(filesRoot, "system")
 
-    private val readyFlag: File get() = File(context.filesDir, ".data_ready")
+    private val readyFlag: File = File(filesRoot, ".data_ready")
+
 
     /**
      * 首次启动：把 assets 里的初始数据复制到可读写目录，并把 CSV 统一成 UTF-8。
      * 返回值表示“是否真的复制到了内置数据”（发布版没有内置数据时返回 false）。
      */
     suspend fun prepare(): Boolean = withContext(Dispatchers.IO) {
-        if (readyFlag.exists()) {
+        val copied = if (readyFlag.exists()) {
             false
         } else {
             val bus = copyAssetDir("bus", busDir)
@@ -45,6 +47,10 @@ class DataStore(private val context: Context) {
             readyFlag.writeText("ready")
             bus || mp3 || system
         }
+        // 在后台线程把音频索引建好，主线程第一次切换线路就不用等目录扫描
+        invalidateAudioIndex()
+        warmAudioIndex()
+        copied
     }
 
     /** 复制 assets 里的目录；返回是否成功复制了至少一个文件。 */
@@ -246,21 +252,122 @@ class DataStore(private val context: Context) {
         } + "\n"
     }
 
-    /** 找不到 mp3 就返回 null，调用方直接跳过，不报错。 */
-    fun audioFile(name: String, variant: String = ""): File? {
-        val safe = name.trim()
+    /**
+     * 查找语音文件，找不到返回 null（调用方静默跳过单个文件，不报错）。
+     *
+     * 查找规则（兼容厂家数据布局与 E/F 后缀音源）：
+     * - 标准播报：先查线路专属目录 bus/<线路>/，再查公共目录 mp3/；
+     * - 带 E 后缀的音源（如 出站音1E，双语播报常见）：mp3/ 没有时再去 mp3e/ 查
+     *   「出站音1E.mp3」或去掉 E 的「出站音1.mp3」；
+     * - 方言规则（variant="f"）查 mp3f/，英文规则（variant="e"）查 mp3e/；
+     * - 文件名大小写不敏感，也兼容音源名本身已带 .mp3 后缀。
+     */
+    fun audioFile(name: String, variant: String = "", route: String = ""): File? {
+        val cacheKey = "$variant\u0000$route\u0000$name"
+        synchronized(audioIndexLock) {
+            if (audioLookupCache.containsKey(cacheKey)) return audioLookupCache[cacheKey]
+        }
+        val found = resolveAudioFile(name, variant, route)
+        synchronized(audioIndexLock) { audioLookupCache[cacheKey] = found }
+        return found
+    }
+
+    private fun resolveAudioFile(name: String, variant: String, route: String): File? {
+        val raw = name.trim().trim('"').trim()
+        if (raw.isEmpty()) return null
+        val safe = raw
             .replace("/", "_")
             .replace("\\", "_")
             .replace("..", "_")
-        if (safe.isEmpty()) return null
-        // 方言只查 mp3f、英文只查 mp3e：目录里没有就跳过，避免误播普通话音源
-        val dir = when (variant) {
-            "f" -> mp3fDir
-            "e" -> mp3eDir
-            else -> mp3Dir
+        // 音源名自带扩展名时去掉，避免拼成 xxx.mp3.mp3
+        val base = if (safe.endsWith(".mp3", ignoreCase = true)) safe.dropLast(4).trim() else safe
+        if (base.isEmpty()) return null
+
+        val routeName = route.trim()
+        val routeDir = routeName.takeIf { it.isNotEmpty() }?.let { File(busDir, it) }
+        val common = buildList {
+            if (routeDir != null) add(routeDir)
+            add(mp3Dir)
         }
-        val file = File(dir, "$safe.mp3")
-        return if (file.exists() && file.length() > 0) file else null
+
+        return when (variant) {
+            "f" -> findAudioIn(listOf(mp3fDir) + common, suffixCandidates(base, 'F'))
+            "e" -> findAudioIn(listOf(mp3eDir) + common, suffixCandidates(base, 'E'))
+            else -> {
+                // 普通话：线路专属 → 公共 mp3（原名匹配）
+                findAudioIn(common, listOf(base))?.let { return it }
+                // E 后缀素材（如 出站音1E）：允许放在 mp3e/（原名或去掉 E 的基本名）
+                if (base.endsWith("E", ignoreCase = true)) {
+                    findAudioIn(listOf(mp3eDir), suffixCandidates(base, 'E'))?.let { return it }
+                }
+                null
+            }
+        }
+    }
+
+    /** 带 E/F 后缀时同时准备「原名」和「去掉后缀的基础名」两种候选。 */
+    private fun suffixCandidates(base: String, suffix: Char): List<String> {
+        val list = mutableListOf(base)
+        if (base.length > 1 && base.endsWith(suffix, ignoreCase = true)) {
+            val stripped = base.dropLast(1).trim()
+            if (stripped.isNotEmpty() && stripped != base) list.add(stripped)
+        }
+        return list
+    }
+
+    private fun findAudioIn(dirs: List<File>, names: List<String>): File? {
+        for (name in names) {
+            for (dir in dirs) {
+                findAudio(dir, name)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findAudio(dir: File, base: String): File? {
+        // 只查目录索引（O(1) 哈希），不再做 File.exists()/length() 系统调用：
+        // 整条线路每个站都要查十几个音源，逐次 stat 累积起来就能把主线程卡到掉帧。
+        // 索引只收录存在且非空的文件；导入/删除/改名时会整体失效重建。
+        return indexOfAudioDir(dir)[base.lowercase()]
+    }
+
+    /** 取某个音频目录的索引；首次访问才 listFiles()，之后直接命中缓存。 */
+    private fun indexOfAudioDir(dir: File): Map<String, File> {
+        val path = dir.absolutePath
+        synchronized(audioIndexLock) {
+            audioIndex[path]?.let { return it }
+        }
+        // 目录扫描放在锁外，避免阻塞其它线程；重复构建一次也无害
+        val map = buildAudioIndex(dir)
+        synchronized(audioIndexLock) {
+            return audioIndex.getOrPut(path) { map }
+        }
+    }
+
+    private fun buildAudioIndex(dir: File): Map<String, File> {
+        if (!dir.isDirectory) return emptyMap()
+        val files = dir.listFiles() ?: return emptyMap()
+        val map = HashMap<String, File>(files.size * 2)
+        for (file in files) {
+            if (!file.isFile || file.length() <= 0) continue
+            val key = file.nameWithoutExtension.lowercase()
+            if (!map.containsKey(key)) map[key] = file
+        }
+        return map
+    }
+
+    private fun warmAudioIndex() {
+        indexOfAudioDir(mp3Dir)
+        indexOfAudioDir(mp3fDir)
+        indexOfAudioDir(mp3eDir)
+    }
+
+    /** 音频文件有增删改时调用，下一次查找会重建索引与结果缓存。 */
+    private fun invalidateAudioIndex() {
+        synchronized(audioIndexLock) {
+            audioIndex.clear()
+            audioLookupCache.clear()
+        }
     }
 
     fun writeCsv(relativePath: String, bytes: ByteArray) {
@@ -300,7 +407,9 @@ class DataStore(private val context: Context) {
     fun deleteRoute(route: String): Boolean {
         val dir = File(busDir, route)
         if (dir.isDirectory) {
-            return dir.deleteRecursively()
+            val deleted = dir.deleteRecursively()
+            invalidateAudioIndex()
+            return deleted
         }
         // 兜底：没有目录时按文件删
         val up = deleteRouteDirection(route, true)
@@ -320,6 +429,7 @@ class DataStore(private val context: Context) {
         val newDir = File(busDir, newName)
         if (newDir.exists()) return false
         if (!oldDir.renameTo(newDir)) return false
+        invalidateAudioIndex()
         listOf("S", "X").forEach { suffix ->
             val oldFile = newDir.listFiles { f ->
                 f.isFile && f.name.equals("$oldName$suffix.csv", ignoreCase = true)
@@ -389,6 +499,8 @@ class DataStore(private val context: Context) {
         val file = File(context.filesDir, relativePath)
         file.parentFile?.mkdirs()
         file.writeBytes(bytes)
+        // 导入 mp3 后旧的目录索引就过期了
+        if (relativePath.endsWith(".mp3", ignoreCase = true)) invalidateAudioIndex()
     }
 
     /** 把 bus/、mp3/、system/ 整体打包，写到用户选择的位置。 */
@@ -456,4 +568,17 @@ class DataStore(private val context: Context) {
         }
         return RULE_TYPES.mapNotNull { map[it] }
     }
+
+    companion object {
+        /**
+         * 音频目录索引缓存：目录绝对路径 → (文件名小写 → 文件)。
+         * 进程级共享：BusViewModel、线路编辑器等各自的 DataStore 实例共用同一份索引，
+         * 不会重复扫描 2000+ 个 mp3；任意一处导入/删除音频都会统一失效。
+         */
+        private val audioIndex = HashMap<String, Map<String, File>>()
+        /** 单条音源查找结果缓存（含查不到的结果），同一音源名在整条线路规划里会重复出现很多次 */
+        private val audioLookupCache = HashMap<String, File?>()
+        private val audioIndexLock = Any()
+    }
+
 }
